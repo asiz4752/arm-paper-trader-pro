@@ -163,14 +163,18 @@ await test('last received prices persist when live mode is turned off and across
     const first = await import('../js/store.js?price-cache-first');
     first.store.settings.prefs.simMode = false;
     first.setPrices(new Map([['NSE_EQ|RELIANCE', 1234.5], ['NSE_FO|123', 87.25]]));
+    first.setQuotes(new Map([['NSE_INDEX|Nifty 50', { ltp: 26000, change: 125, pct: 0.48 }]]));
     first.store.settings.prefs.simMode = true;
     assert.equal(first.store.prices.get('NSE_EQ|RELIANCE'), 1234.5);
     const reloaded = await import('../js/store.js?price-cache-reloaded');
     assert.equal(reloaded.store.prices.get('NSE_EQ|RELIANCE'), 1234.5);
     assert.equal(reloaded.store.prices.get('NSE_FO|123'), 87.25);
+    assert.deepEqual(reloaded.store.quotes.get('NSE_INDEX|Nifty 50'), { ltp: 26000, change: 125, pct: 0.48 });
     reloaded.setPrices(new Map([['NSE_EQ|RELIANCE', Number.NaN], ['NSE_FO|123', -1]]));
+    reloaded.setQuotes(new Map([['NSE_INDEX|Nifty 50', { ltp: Number.NaN, change: 125, pct: 0.48 }]]));
     assert.equal(reloaded.store.prices.get('NSE_EQ|RELIANCE'), 1234.5);
     assert.equal(reloaded.store.prices.get('NSE_FO|123'), 87.25);
+    assert.deepEqual(reloaded.store.quotes.get('NSE_INDEX|Nifty 50'), { ltp: 26000, change: 125, pct: 0.48 });
   } finally {
     if (previousStorage === undefined) delete globalThis.localStorage;
     else globalThis.localStorage = previousStorage;

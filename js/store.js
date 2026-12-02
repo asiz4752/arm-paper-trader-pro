@@ -7,6 +7,7 @@ import { deepMerge, setPath, debounce } from './utils.js';
 const LS_SETTINGS = 'ptp.settings.v1';
 const LS_TRADES = 'ptp.trades.v1';
 const LS_PRICES = 'ptp.prices.v1';
+const LS_QUOTES = 'ptp.quotes.v1';
 
 /* ---------- tiny event bus ---------- */
 const listeners = {};
@@ -26,6 +27,12 @@ const savedPrices = readLS(LS_PRICES, {});
 const cachedPrices = savedPrices && typeof savedPrices === 'object' && !Array.isArray(savedPrices)
   ? Object.entries(savedPrices).filter(([, price]) => Number.isFinite(price) && price >= 0)
   : [];
+const savedQuotes = readLS(LS_QUOTES, {});
+const cachedQuotes = savedQuotes && typeof savedQuotes === 'object' && !Array.isArray(savedQuotes)
+  ? Object.entries(savedQuotes).filter(([, quote]) =>
+    quote && Number.isFinite(quote.ltp) && quote.ltp >= 0 &&
+    Number.isFinite(quote.change) && Number.isFinite(quote.pct))
+  : [];
 
 export const cloud = new CloudDB();
 
@@ -33,6 +40,7 @@ export const store = {
   settings: deepMerge(DEFAULT_SETTINGS, readLS(LS_SETTINGS, {})),
   trades: readLS(LS_TRADES, []),
   prices: new Map(cachedPrices),
+  quotes: new Map(cachedQuotes),
   cloud: { status: 'off', text: 'Local only' },
 };
 
@@ -63,6 +71,7 @@ export function setSetting(path, value) {
 /* ---------- trades ---------- */
 const saveTradesLocal = () => writeLS(LS_TRADES, store.trades);
 const savePricesLocal = () => writeLS(LS_PRICES, Object.fromEntries(store.prices));
+const saveQuotesLocal = () => writeLS(LS_QUOTES, Object.fromEntries(store.quotes));
 
 export function setPrices(prices) {
   let changed = false;
@@ -72,6 +81,27 @@ export function setPrices(prices) {
     changed = true;
   }
   if (changed) savePricesLocal();
+}
+
+export function setQuotes(quotes) {
+  let changed = false;
+  const prices = new Map();
+  for (const [key, quote] of quotes) {
+    if (
+      typeof key !== 'string' ||
+      !quote ||
+      !Number.isFinite(quote.ltp) || quote.ltp < 0 ||
+      !Number.isFinite(quote.change) ||
+      !Number.isFinite(quote.pct)
+    ) continue;
+    const saved = { ltp: quote.ltp, change: quote.change, pct: quote.pct };
+    store.quotes.set(key, saved);
+    prices.set(key, saved.ltp);
+    changed = true;
+  }
+  if (!changed) return;
+  saveQuotesLocal();
+  setPrices(prices);
 }
 
 export async function upsertTrade(trade) {

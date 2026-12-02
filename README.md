@@ -75,6 +75,7 @@ GitHub Pages can't run the proxy. Host the proxy on Vercel and point a Pages-hos
 ### How live data works
 
 - Index ticker: `GET /v2/market-quote/quotes`. Open-position and ticket prices: `GET /v2/market-quote/ltp`, polled every 2 s (configurable). This keeps the app a static site with no protobuf decoder. Swapping in the WebSocket v3 feed would only touch `LiveFeed` in `js/upstox-api.js`.
+- The latest received prices and ticker changes are cached in this browser. Turning LIVE off or reloading the page keeps the last saved values visible until newer live quotes arrive.
 - Option contracts and equity symbols come from Upstox's daily instrument files (`NSE.json.gz`, `BSE.json.gz`). They are cached in IndexedDB and refreshed each day. If they can't be loaded, paste an instrument key (for example `NSE_EQ|INE002A01018`) into the **Instrument key** box.
 
 ## 3. Deploy

@@ -74,7 +74,7 @@ input, select, textarea { font: inherit; color: var(--text); }
   scrollbar-width: none;
 }
 .ticker::-webkit-scrollbar { display: none; }
-.tick { display: flex; align-items: baseline; gap: 10px; padding: 9px 22px; border-right: 1px solid var(--line); white-space: nowrap; }
+.tick { display: flex; align-items: baseline; gap: 10px; padding: 5px 22px; border-right: 1px solid var(--line); white-space: nowrap; }
 .tick-name { color: var(--muted); font-size: 12px; font-weight: 600; letter-spacing: .4px; }
 .tick-val { font-family: var(--mono); font-weight: 600; font-size: 15px; }
 .tick-chg { font-family: var(--mono); font-size: 12px; }
@@ -82,12 +82,12 @@ input, select, textarea { font: inherit; color: var(--text); }
 .container { width: 100%; max-width: none; margin: 0; padding: 18px; }
 
 /* ---------- summary cards ---------- */
-.summary { display: grid; grid-template-columns: 1.25fr 1fr 1fr; gap: 12px; margin-bottom: 14px; }
+.summary { display: grid; grid-template-columns: 1.25fr 1fr 1fr; gap: 12px; margin-bottom: 10px; }
 .card {
   background: linear-gradient(180deg, var(--card), var(--bg-2)); border: 1px solid var(--line);
   border-radius: 12px; padding: 10px 16px;
 }
-.summary .card { border-left-width: 3px; }
+.summary .card { border-left-width: 3px; padding-top: 4px; padding-bottom: 4px; }
 .summary-total {
   border-color: #31518a; border-left-color: #5da2ff;
   background: linear-gradient(115deg, rgba(76, 141, 255, .2), rgba(22, 27, 38, .96) 68%);
@@ -105,7 +105,8 @@ input, select, textarea { font: inherit; color: var(--text); }
 .summary-intraday .card-label { color: #68ddb8; }
 .summary-delivery .card-label { color: #f5c96f; }
 .card-label small { display: block; color: var(--muted); text-transform: none; letter-spacing: 0; font-weight: 400; margin-top: 0; opacity: .85; }
-.card-value { font-family: var(--mono); font-size: 25px; font-weight: 700; margin: 3px 0 2px; font-variant-numeric: tabular-nums; }
+.card-value { font-family: var(--mono); font-size: 25px; font-weight: 700; margin: 2px 0 1px; font-variant-numeric: tabular-nums; }
+.summary .card-value { font-size: 23px; margin: 1px 0; }
 .card-sub { display: flex; flex-wrap: wrap; gap: 4px 16px; font-size: 11px; color: var(--muted); }
 .card-sub b { color: var(--text); font-family: var(--mono); font-weight: 500; }
 
@@ -137,6 +138,10 @@ table.grid { width: 100%; border-collapse: collapse; min-width: 900px; }
 .grid th.act, .grid td.act { text-align: right; }
 .grid tbody tr:hover { background: rgba(255, 255, 255, .02); }
 .grid tfoot td { font-weight: 600; background: var(--bg-2); border-bottom: 0; }
+.grid tbody .month-header td { font-weight: 700; background: var(--bg-2); border-top: 1px solid var(--line); }
+.month-toggle { display: inline-flex; align-items: center; gap: 8px; padding: 0; border: 0; background: none; color: var(--text); font: inherit; font-weight: 700; cursor: pointer; }
+.month-toggle:hover { color: var(--green); }
+.month-chevron { width: 12px; color: var(--muted); text-align: center; }
 .grid .empty { text-align: center; color: var(--muted); padding: 38px 10px; }
 .sym { font-weight: 600; }
 .sym-sub { display: block; font-size: 11px; color: var(--muted); font-weight: 400; margin-top: 2px; }

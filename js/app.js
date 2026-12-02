@@ -3,7 +3,7 @@
 import { $, $$, esc, fmtINR, fmtNum, fmtSignedINR, fmtDate, fmtDateTime, pnlClass, round2,
   istParts, isMarketOpen, todayISO, toLocalInput, download, csvCell, debounce, calendarDaysBetween } from './utils.js';
 import { TICKER_ITEMS, INDEX_META } from './constants.js';
-import { store, on, emit, setSetting, setPrices, upsertTrade, removeTrade, connectCloud, saveSnapshot, cloud } from './store.js';
+import { store, on, emit, setSetting, setPrices, setQuotes, upsertTrade, removeTrade, connectCloud, saveSnapshot, cloud } from './store.js';
 import { Simulator, UpstoxClient, LiveFeed } from './upstox-api.js';
 import { tradePnl, marginRequired } from './brokerage-calc.js';
 import { initModals, openModal, closeModal, toast, beep } from './ui.js';
@@ -24,7 +24,12 @@ function readLastTab() {
   }
 }
 
-const view = { tab: readLastTab(), sub: { intraday: 'open', delivery: 'open' }, filter: 'all' };
+const view = {
+  tab: readLastTab(),
+  sub: { intraday: 'open', delivery: 'open' },
+  filter: 'all',
+  monthExpanded: { intraday: new Map(), delivery: new Map() },
+};
 
 /* =====================================================================
  * Derived values
@@ -106,6 +111,7 @@ function buildTicker() {
       <span class="tick-val num" data-f="v">–</span>
       <span class="tick-chg num" data-f="c">–</span>
     </div>`).join('');
+  updateTicker(store.quotes);
 }
 
 function flash(el, up) {
@@ -139,7 +145,7 @@ const HEAD = (closed, includeHoldingDays = false, includePriceChange = false) =>
     <th>Symbol / Contract</th><th>Trade date</th><th>Qty</th><th>Entry price</th>
     <th>${closed ? 'Exit price' : 'Current price (LTP)'}</th>
     ${includePriceChange ? `<th>Price change </th>` : ''}
-    <th>Gross P&amp;L</th><th>  Brokerage</th>
+    <th>Gross P&amp;L</th><th>Total charges</th>
     <th>Final P&amp;L</th>${includeHoldingDays ? '<th>Days Held</th>' : ''}<th class="act">Actions</th>
   </tr></thead>`;
 
@@ -163,7 +169,7 @@ function symbolCell(t, journal) {
     <span class="sym-sub">${journal ? 'Delivery · ' : ''}${esc(t.instrumentKey)}${t.status === 'CLOSED' && t.exitReason ? ` <span class="badge reason ${esc(t.exitReason)}">${esc(t.exitReason)}</span>` : ''}</span>`;
 }
 
-function rowHtml(t, journal = false, includeHoldingDays = false, includePriceChange = false) {
+function rowHtml(t, journal = false, includeHoldingDays = false, includePriceChange = false, monthKey = null, hidden = false) {
   const p = pnlOf(t);
   const closed = t.status === 'CLOSED';
   const cls = pnlClass(p.net);
@@ -172,7 +178,7 @@ function rowHtml(t, journal = false, includeHoldingDays = false, includePriceCha
   const hasMark = closed || store.prices.has(t.instrumentKey);
   const lots = t.lots ? `<span class="sym-sub">${t.lots} lot${t.lots > 1 ? 's' : ''} × ${t.lotSize || '?'}</span>` : '';
   const exitSub = closed ? `<span class="sym-sub">${fmtDateTime(t.exitTime)}</span>` : '';
-  return `<tr data-id="${t.id}">
+  return `<tr data-id="${t.id}"${monthKey === null ? '' : ` data-month-trade="${esc(monthKey)}"${hidden ? ' hidden' : ''}`}>
     <td>${symbolCell(t, journal)}</td>
     <td class="num">${when}</td>
     <td class="num">${fmtNum(t.qty, 0)}${lots}</td>
@@ -197,7 +203,7 @@ function footHtml(seg) {
     <td class="num" data-f="t-entry-value">–</td><td class="num" data-f="t-current-value">–</td>
     <td class="num">–</td>
     <td class="num" data-f="t-gross">–</td><td class="num" data-f="t-charges">–</td><td class="num" data-f="t-net">–</td>
-    ${seg === 'delivery' ? '<td class="num" data-f="t-held-days">–</td>' : ''}<td></td>
+    ${seg === 'delivery' ? '<td></td>' : ''}<td></td>
   </tr></tfoot>`;
 }
 
@@ -210,8 +216,58 @@ function renderSegmentTable(seg) {
   const includeHoldingDays = seg === 'delivery';
   const includePriceChange = seg === 'intraday' || seg === 'delivery';
   const colCount = 9 + Number(includeHoldingDays) + Number(includePriceChange);
+  let bodyRows;
+  if (closed && list.length) {
+    const months = [];
+    list.forEach((t) => {
+      const exitDate = new Date(t.exitTime);
+      const key = Number.isNaN(exitDate.getTime())
+        ? 'unknown'
+        : `${exitDate.getFullYear()}-${String(exitDate.getMonth() + 1).padStart(2, '0')}`;
+      let month = months[months.length - 1];
+      if (!month || month.key !== key) {
+        month = {
+          key,
+          label: Number.isNaN(exitDate.getTime())
+            ? 'Unknown month'
+            : exitDate.toLocaleDateString('en-IN', { month: 'long', year: 'numeric' }),
+          trades: [],
+        };
+        months.push(month);
+      }
+      month.trades.push(t);
+    });
+    const cellsBeforeGross = 5 + Number(includePriceChange);
+    bodyRows = months.map((month, index) => {
+      const monthStates = view.monthExpanded[seg];
+      const expanded = monthStates.has(month.key) ? monthStates.get(month.key) : index === 0;
+      const trades = month.trades.map((t) =>
+        rowHtml(t, false, includeHoldingDays, includePriceChange, month.key, !expanded),
+      ).join('');
+      const totals = month.trades.reduce((sum, t) => {
+        const pnl = pnlOf(t);
+        sum.gross += pnl.gross;
+        sum.charges += pnl.charges.total.total;
+        sum.net += pnl.net;
+        return sum;
+      }, { gross: 0, charges: 0, net: 0 });
+      return `<tr class="month-header">
+        <td colspan="${cellsBeforeGross}">
+          <button type="button" class="month-toggle" data-month-toggle data-month-key="${esc(month.key)}" aria-expanded="${expanded}">
+            <span class="month-chevron" aria-hidden="true">${expanded ? '▾' : '▸'}</span>${esc(month.label)}
+          </button>
+        </td>
+        <td class="num ${pnlClass(totals.gross)}"><b>${fmtSignedINR(totals.gross)}</b></td>
+        <td class="num"><b>${fmtINR(totals.charges)}</b></td>
+        <td class="num ${pnlClass(totals.net)}"><b>${fmtSignedINR(totals.net)}</b></td>
+        ${includeHoldingDays ? '<td></td>' : ''}<td></td>
+      </tr>${trades}`;
+    }).join('');
+  } else {
+    bodyRows = list.map((t) => rowHtml(t, false, includeHoldingDays, includePriceChange)).join('');
+  }
   table.innerHTML = HEAD(closed, includeHoldingDays, includePriceChange) +
-    `<tbody>${list.length ? list.map((t) => rowHtml(t, false, includeHoldingDays, includePriceChange)).join('') : `<tr><td colspan="${colCount}" class="empty">${emptyMsg}</td></tr>`}</tbody>` +
+    `<tbody>${list.length ? bodyRows : `<tr><td colspan="${colCount}" class="empty">${emptyMsg}</td></tr>`}</tbody>` +
     (closed || !list.length ? '' : footHtml(seg));
   $$(`[data-count="${seg}-open"]`).forEach((e) => (e.textContent = openTrades(seg).length));
   $$(`[data-count="${seg}-closed"]`).forEach((e) => (e.textContent = closedTrades(seg).length));
@@ -223,7 +279,6 @@ function updateFooter(seg) {
   if (table.dataset.mode !== 'open') return;
   let entryValue = 0, currentValue = 0, g = 0, c = 0, n = 0;
   let hasAllCurrentPrices = true;
-  let heldDays = 0;
   openTrades(seg).forEach((t) => {
     const p = pnlOf(t);
     g += p.gross; c += p.charges.total.total; n += p.net;
@@ -231,7 +286,6 @@ function updateFooter(seg) {
     const mark = store.prices.get(t.instrumentKey);
     if (Number.isFinite(mark)) currentValue += mark * t.qty;
     else hasAllCurrentPrices = false;
-    if (seg === 'delivery') heldDays += calendarDaysBetween(t.entryTime, new Date()) ?? 0;
   });
   const set = (f, v, signed) => {
     const el = table.querySelector(`[data-f="${f}"]`);
@@ -243,8 +297,6 @@ function updateFooter(seg) {
   const currentValueCell = table.querySelector('[data-f="t-current-value"]');
   if (currentValueCell) currentValueCell.textContent = hasAllCurrentPrices ? fmtINR(currentValue) : '–';
   set('t-gross', g, true); set('t-charges', c, false); set('t-net', n, true);
-  const daysCell = table.querySelector('[data-f="t-held-days"]');
-  if (daysCell) daysCell.textContent = fmtNum(heldDays, 0);
 }
 
 /** Cheap in-place refresh of live cells (keeps flash animations and open inputs intact). */
@@ -547,6 +599,21 @@ function exportCsv(which) {
 }
 
 document.addEventListener('click', (e) => {
+  const toggle = e.target.closest('[data-month-toggle]');
+  if (toggle) {
+    const table = toggle.closest('table');
+    const monthKey = toggle.dataset.monthKey;
+    const expanded = toggle.getAttribute('aria-expanded') !== 'true';
+    const segment = table.id.replace('table-', '');
+    toggle.setAttribute('aria-expanded', String(expanded));
+    toggle.querySelector('.month-chevron').textContent = expanded ? '▾' : '▸';
+    const monthStates = view.monthExpanded[segment];
+    if (monthStates) monthStates.set(monthKey, expanded);
+    $$('tbody tr[data-month-trade]', table).forEach((row) => {
+      if (row.dataset.monthTrade === monthKey) row.hidden = !expanded;
+    });
+    return;
+  }
   const b = e.target.closest('[data-export]');
   if (b) exportCsv(b.dataset.export);
 });
@@ -605,7 +672,7 @@ const feed = new LiveFeed(client, {
     runAutomation();
   },
   onQuotes(map) {
-    setPrices(new Map([...map].map(([key, quote]) => [key, quote.ltp])));
+    setQuotes(map);
     updateTicker(map);
   },
   onStatus({ mode, text, error }) {
