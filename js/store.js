@@ -11,6 +11,7 @@ const LS_QUOTES = 'ptp.quotes.v1';
 const LS_MARKET_UPDATED = 'ptp.market.updated.v1';
 const LS_LAST_TAB = 'ptp.lastTab.v1';
 const LS_LEGACY_LAST_TAB = 'tp.lastTab.v1';
+const LS_PENDING_TRADES = 'ptp.pending-trades.v1';
 const MAIN_TABS = ['intraday', 'delivery', 'analytics'];
 
 /* ---------- tiny event bus ---------- */
@@ -52,6 +53,17 @@ export const store = {
   cloud: { status: 'off', text: 'Local only' },
 };
 
+const savedPendingTrades = readLS(LS_PENDING_TRADES, {});
+const pendingTradeWrites = new Map(
+  savedPendingTrades && typeof savedPendingTrades === 'object' && !Array.isArray(savedPendingTrades)
+    ? Object.entries(savedPendingTrades).filter(([id, operation]) =>
+      operation && (
+        operation.type === 'delete' ||
+        (operation.type === 'upsert' && operation.trade?.id === id)
+      ))
+    : [],
+);
+
 // Persist first-run defaults so settings remain stable across reloads.
 try {
   if (!localStorage.getItem(LS_SETTINGS)) writeLS(LS_SETTINGS, store.settings);
@@ -78,6 +90,53 @@ export function setSetting(path, value) {
 
 /* ---------- trades ---------- */
 const saveTradesLocal = () => writeLS(LS_TRADES, store.trades);
+
+function persistPendingTradeWrites() {
+  writeLS(LS_PENDING_TRADES, Object.fromEntries(pendingTradeWrites));
+}
+
+function queueTradeWrite(id, operation) {
+  pendingTradeWrites.set(id, {
+    ...operation,
+    workspaceId: store.settings.prefs.workspaceId,
+  });
+  persistPendingTradeWrites();
+}
+
+let flushingTradeWrites = false;
+async function flushPendingTradeWrites() {
+  if (!cloud.ready || flushingTradeWrites) return;
+  flushingTradeWrites = true;
+  let failed = false;
+  try {
+    for (const [id, savedOperation] of Array.from(pendingTradeWrites)) {
+      let operation = savedOperation;
+      if (!operation.workspaceId) {
+        operation = { ...operation, workspaceId: cloud.ws };
+        pendingTradeWrites.set(id, operation);
+        persistPendingTradeWrites();
+      }
+      if (operation.workspaceId !== cloud.ws) continue;
+
+      if (operation.type === 'upsert') await cloud.saveTrade(operation.trade);
+      else await cloud.deleteTrade(id);
+
+      if (pendingTradeWrites.get(id) === operation) {
+        pendingTradeWrites.delete(id);
+        persistPendingTradeWrites();
+      }
+    }
+  } catch (e) {
+    failed = true;
+    setCloudStatus('error', 'Trade sync failed: ' + e.message);
+  } finally {
+    flushingTradeWrites = false;
+    if (!failed && cloud.ready && Array.from(pendingTradeWrites.values()).some((operation) =>
+      !operation.workspaceId || operation.workspaceId === cloud.ws)) {
+      setTimeout(() => flushPendingTradeWrites(), 0);
+    }
+  }
+}
 
 let lastMarketWrite = 0;
 let marketWriteTimer = null;
@@ -147,19 +206,17 @@ export async function upsertTrade(trade) {
   const i = store.trades.findIndex((t) => t.id === trade.id);
   if (i >= 0) store.trades[i] = trade; else store.trades.push(trade);
   saveTradesLocal();
+  queueTradeWrite(trade.id, { type: 'upsert', trade: structuredClone(trade) });
   emit('trades');
-  if (cloud.ready) {
-    try { await cloud.saveTrade(trade); } catch (e) { setCloudStatus('error', 'Sync error: ' + e.message); }
-  }
+  await flushPendingTradeWrites();
 }
 
 export async function removeTrade(id) {
   store.trades = store.trades.filter((t) => t.id !== id);
   saveTradesLocal();
+  queueTradeWrite(id, { type: 'delete' });
   emit('trades');
-  if (cloud.ready) {
-    try { await cloud.deleteTrade(id); } catch (e) { setCloudStatus('error', 'Sync error: ' + e.message); }
-  }
+  await flushPendingTradeWrites();
 }
 
 function settingsCloudPayload() {
@@ -440,12 +497,24 @@ export async function connectCloud() {
   cloud.subscribeTrades(
     async (remoteTrades, meta) => {
       if (firstSnapshot && remoteTrades.length === 0 && store.trades.length && !meta.fromCache) {
-        // Brand-new workspace: upload what we already have locally.
-        try { await cloud.bulkSaveTrades(store.trades); } catch (e) { setCloudStatus('error', e.message); }
+        // Seed an empty workspace from local trades without dropping queued deletes.
+        store.trades.forEach((trade) => {
+          if (!pendingTradeWrites.has(trade.id)) {
+            queueTradeWrite(trade.id, { type: 'upsert', trade: structuredClone(trade) });
+          }
+        });
+        await flushPendingTradeWrites();
       } else if (!(firstSnapshot && meta.fromCache && remoteTrades.length === 0)) {
-        store.trades = remoteTrades;
+        const merged = new Map(remoteTrades.map((trade) => [trade.id, trade]));
+        for (const [id, operation] of pendingTradeWrites) {
+          if (operation.workspaceId && operation.workspaceId !== cloud.ws) continue;
+          if (operation.type === 'upsert') merged.set(id, operation.trade);
+          else merged.delete(id);
+        }
+        store.trades = Array.from(merged.values());
         saveTradesLocal();
         emit('trades');
+        if (!meta.fromCache) await flushPendingTradeWrites();
       }
       if (!meta.fromCache) firstSnapshot = false;
       setCloudStatus('on', meta.fromCache ? 'Firestore (offline cache)' : 'Firestore synced');

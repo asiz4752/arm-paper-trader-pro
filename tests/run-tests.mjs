@@ -319,6 +319,59 @@ await test('Firestore refuses connections without an explicit shared workspace I
   assert.deepEqual(result, { ok: false, error: 'Enter the same Workspace ID in Settings on every device' });
 });
 
+await test('new and closed trades sync immediately and queued trades survive reconnect', async () => {
+  const previousStorage = globalThis.localStorage;
+  const data = new Map();
+  globalThis.localStorage = {
+    getItem: (key) => data.get(key) ?? null,
+    setItem: (key, value) => data.set(key, value),
+    removeItem: (key) => data.delete(key),
+  };
+  try {
+    const { cloud, store, upsertTrade, connectCloud } =
+      await import('../js/store.js?automatic-trade-sync-test');
+    store.settings.firebase = { apiKey: 'key', projectId: 'project', appId: 'app' };
+    store.settings.prefs.workspaceId = 'shared-workspace';
+    cloud.ws = 'shared-workspace';
+    cloud.ready = true;
+    const uploaded = [];
+    cloud.saveTrade = async (trade) => uploaded.push(structuredClone(trade));
+    cloud.saveSettings = async () => {};
+
+    const openTrade = { id: 'local-trade', segment: 'intraday', status: 'OPEN', entryPrice: 70 };
+    await upsertTrade(openTrade);
+    const closedTrade = { ...openTrade, status: 'CLOSED', exitPrice: 75 };
+    await upsertTrade(closedTrade);
+    assert.deepEqual(uploaded, [openTrade, closedTrade]);
+
+    cloud.ready = false;
+    const offlineTrade = { ...closedTrade, exitPrice: 76 };
+    await upsertTrade(offlineTrade);
+    assert.equal(JSON.parse(data.get('ptp.pending-trades.v1'))['local-trade'].type, 'upsert');
+
+    let receiveTrades;
+    cloud.init = async (_config, workspaceId) => {
+      cloud.ws = workspaceId;
+      cloud.ready = true;
+      return { ok: true };
+    };
+    cloud.loadSettings = async () => ({ updatedAt: store.settings.updatedAt });
+    cloud.subscribeSettings = () => {};
+    cloud.subscribeTrades = (callback) => { receiveTrades = callback; };
+    cloud.subscribeMarket = () => {};
+    assert.deepEqual(await connectCloud(), { ok: true });
+    await receiveTrades([{ id: 'remote-trade', segment: 'delivery', status: 'OPEN' }], { fromCache: false });
+
+    assert.deepEqual(uploaded[uploaded.length - 1], offlineTrade);
+    assert.deepEqual(store.trades.map((trade) => trade.id).sort(), ['local-trade', 'remote-trade']);
+    assert.deepEqual(JSON.parse(data.get('ptp.pending-trades.v1')), {});
+    cloud.teardown();
+  } finally {
+    if (previousStorage === undefined) delete globalThis.localStorage;
+    else globalThis.localStorage = previousStorage;
+  }
+});
+
 await test('cloud settings migration keeps legacy Upstox credentials local', async () => {
   const previousStorage = globalThis.localStorage;
   const data = new Map();
