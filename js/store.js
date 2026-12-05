@@ -9,6 +9,9 @@ const LS_TRADES = 'ptp.trades.v1';
 const LS_PRICES = 'ptp.prices.v1';
 const LS_QUOTES = 'ptp.quotes.v1';
 const LS_MARKET_UPDATED = 'ptp.market.updated.v1';
+const LS_LAST_TAB = 'ptp.lastTab.v1';
+const LS_LEGACY_LAST_TAB = 'tp.lastTab.v1';
+const MAIN_TABS = ['intraday', 'delivery', 'analytics'];
 
 /* ---------- tiny event bus ---------- */
 const listeners = {};
@@ -23,6 +26,9 @@ const readLS = (key, fallback) => {
 };
 const writeLS = (key, val) => {
   try { localStorage.setItem(key, JSON.stringify(val)); } catch { /* quota / private mode */ }
+};
+const readRawLS = (key, fallback) => {
+  try { return localStorage.getItem(key) ?? fallback; } catch { return fallback; }
 };
 const savedPrices = readLS(LS_PRICES, {});
 const cachedPrices = savedPrices && typeof savedPrices === 'object' && !Array.isArray(savedPrices)
@@ -50,6 +56,10 @@ export const store = {
 try {
   if (!localStorage.getItem(LS_SETTINGS)) writeLS(LS_SETTINGS, store.settings);
 } catch { /* storage unavailable */ }
+if (store.settings.prefs.syncSecrets !== undefined) {
+  delete store.settings.prefs.syncSecrets;
+  writeLS(LS_SETTINGS, store.settings);
+}
 
 /* ---------- settings ---------- */
 const syncSettingsToCloud = debounce(async () => {
@@ -155,29 +165,189 @@ export async function removeTrade(id) {
 function settingsCloudPayload() {
   const { firebase, ...rest } = store.settings;
   const payload = structuredClone(rest);
-  if (!store.settings.prefs.syncSecrets) payload.upstox = { clientId: payload.upstox.clientId };
+  delete payload.upstox;
+  delete payload.prefs.syncSecrets;
   return payload;
 }
 
-export async function syncAllData() {
-  try {
-    const connection = await connectCloud({ waitForServerSync: true });
-    if (!connection.ok) return connection;
+function mergeCloudSettings(remote) {
+  const settings = deepMerge(store.settings, { ...remote, firebase: store.settings.firebase });
+  settings.upstox = structuredClone(store.settings.upstox);
+  delete settings.prefs.syncSecrets;
+  return settings;
+}
 
+function readLastTab() {
+  const current = readRawLS(LS_LAST_TAB, null);
+  const legacy = readRawLS(LS_LEGACY_LAST_TAB, 'intraday');
+  return MAIN_TABS.includes(current) ? current : MAIN_TABS.includes(legacy) ? legacy : 'intraday';
+}
+
+function hasLegacyCloudCredentials(settings) {
+  return settings && (
+    Object.prototype.hasOwnProperty.call(settings, 'upstox') ||
+    settings.prefs?.syncSecrets !== undefined
+  );
+}
+
+async function initializeTransferConnection() {
+  const { firebase, prefs } = store.settings;
+  setCloudStatus('connecting', 'Connecting to Firebase…');
+  const result = await cloud.init(firebase, prefs.workspaceId);
+  if (!result.ok) {
+    setCloudStatus('error', result.error);
+    throw new Error(result.error);
+  }
+}
+
+function marketData(remote) {
+  const prices = remote?.prices && typeof remote.prices === 'object' && !Array.isArray(remote.prices)
+    ? Object.entries(remote.prices).filter(([, price]) => Number.isFinite(price) && price >= 0)
+    : [];
+  const quotes = remote?.quotes && typeof remote.quotes === 'object' && !Array.isArray(remote.quotes)
+    ? Object.entries(remote.quotes).filter(([, quote]) =>
+      quote && Number.isFinite(quote.ltp) && quote.ltp >= 0 &&
+      Number.isFinite(quote.change) && Number.isFinite(quote.pct))
+    : [];
+  return {
+    prices: new Map(prices),
+    quotes: new Map(quotes),
+    updatedAt: Number(remote?.updatedAt) || 0,
+  };
+}
+
+function rawLocalStorageValue(key) {
+  try { return localStorage.getItem(key); }
+  catch (e) { throw new Error('Could not read this browser’s local data: ' + e.message); }
+}
+
+function readLocalJson(key, fallback) {
+  const raw = rawLocalStorageValue(key);
+  if (raw === null) return fallback;
+  try { return JSON.parse(raw); }
+  catch { throw new Error(`Local data for ${key} is not valid JSON.`); }
+}
+
+function refreshStoreFromLocalStorage() {
+  const localSettings = readLocalJson(LS_SETTINGS, store.settings);
+  if (!localSettings || typeof localSettings !== 'object' || Array.isArray(localSettings)) {
+    throw new Error('Local settings data is not an object.');
+  }
+  const settings = deepMerge(DEFAULT_SETTINGS, localSettings);
+  delete settings.prefs.syncSecrets;
+  if (!Object.prototype.hasOwnProperty.call(localSettings, 'firebase')) {
+    settings.firebase = store.settings.firebase;
+  }
+  if (!localSettings.prefs?.workspaceId) {
+    settings.prefs.workspaceId = store.settings.prefs.workspaceId;
+  }
+  const trades = readLocalJson(LS_TRADES, store.trades);
+  if (!Array.isArray(trades)) throw new Error('Local trades data is not a list.');
+  const market = marketData({
+    prices: readLocalJson(LS_PRICES, Object.fromEntries(store.prices)),
+    quotes: readLocalJson(LS_QUOTES, Object.fromEntries(store.quotes)),
+    updatedAt: readLocalJson(LS_MARKET_UPDATED, store.marketUpdatedAt),
+  });
+  const lastTab = readLastTab();
+
+  store.settings = settings;
+  store.trades = trades;
+  store.prices = market.prices;
+  store.quotes = market.quotes;
+  store.marketUpdatedAt = market.updatedAt;
+  emit('settings:loaded');
+  emit('trades');
+  emit('market:loaded');
+  if (MAIN_TABS.includes(lastTab)) emit('ui:loaded', lastTab);
+}
+
+function writeDownloadedState(entries) {
+  const previous = entries.map(([key]) => [key, rawLocalStorageValue(key)]);
+  try {
+    entries.forEach(([key, value]) => localStorage.setItem(key, value));
+  } catch (e) {
+    previous.forEach(([key, value]) => {
+      try {
+        if (value === null) localStorage.removeItem(key);
+        else localStorage.setItem(key, value);
+      } catch { /* Preserve the original storage error. */ }
+    });
+    throw new Error('Could not save Firebase data in this browser: ' + e.message);
+  }
+}
+
+export async function uploadAllToFirebase(snapshot) {
+  try {
+    refreshStoreFromLocalStorage();
+    await initializeTransferConnection();
     clearTimeout(marketWriteTimer);
     marketWriteTimer = null;
     await cloud.saveSettings(settingsCloudPayload());
-    await cloud.bulkSaveTrades(store.trades);
+    await cloud.replaceTrades(store.trades);
     await cloud.saveMarket({
       prices: Object.fromEntries(store.prices),
       quotes: Object.fromEntries(store.quotes),
       updatedAt: store.marketUpdatedAt,
     });
+    await cloud.saveUiState({ lastTab: readLastTab() });
+    if (snapshot) await cloud.saveSnapshot(snapshot.dateKey, snapshot.data);
     lastMarketWrite = Date.now();
-    setCloudStatus('on', 'All data synced with Firestore');
+    const connection = await connectCloud();
+    if (!connection.ok) throw new Error(connection.error);
+    setCloudStatus('on', 'All local data uploaded to Firebase');
     return { ok: true };
   } catch (e) {
-    setCloudStatus('error', 'Full sync failed: ' + e.message);
+    setCloudStatus('error', 'Upload failed: ' + e.message);
+    return { ok: false, error: e.message };
+  }
+}
+
+export async function downloadAllFromFirebase() {
+  try {
+    await initializeTransferConnection();
+    const [remoteSettings, remoteTrades, remoteMarket, remoteUiState] = await Promise.all([
+      cloud.loadSettingsFromServer(),
+      cloud.loadTradesFromServer(),
+      cloud.loadMarketFromServer(),
+      cloud.loadUiStateFromServer(),
+    ]);
+
+    const settings = deepMerge(DEFAULT_SETTINGS, remoteSettings || {});
+    settings.firebase = store.settings.firebase;
+    settings.upstox = structuredClone(store.settings.upstox);
+    delete settings.prefs.syncSecrets;
+    if (!remoteSettings?.prefs?.workspaceId) {
+      settings.prefs.workspaceId = store.settings.prefs.workspaceId;
+    }
+    if (!Array.isArray(remoteTrades)) throw new Error('Firebase returned an invalid trades list.');
+    const market = marketData(remoteMarket);
+    const lastTab = MAIN_TABS.includes(remoteUiState?.lastTab) ? remoteUiState.lastTab : 'intraday';
+    const localEntries = [
+      [LS_SETTINGS, JSON.stringify(settings)],
+      [LS_TRADES, JSON.stringify(remoteTrades)],
+      [LS_PRICES, JSON.stringify(Object.fromEntries(market.prices))],
+      [LS_QUOTES, JSON.stringify(Object.fromEntries(market.quotes))],
+      [LS_MARKET_UPDATED, JSON.stringify(market.updatedAt)],
+      [LS_LAST_TAB, lastTab],
+    ];
+    writeDownloadedState(localEntries);
+
+    store.settings = settings;
+    store.trades = remoteTrades;
+    store.prices = market.prices;
+    store.quotes = market.quotes;
+    store.marketUpdatedAt = market.updatedAt;
+    emit('settings:loaded');
+    emit('trades');
+    emit('market:loaded');
+    emit('ui:loaded', lastTab);
+
+    const connection = await connectCloud();
+    if (!connection.ok) throw new Error(connection.error);
+    setCloudStatus('on', 'All Firebase data downloaded');
+    return { ok: true };
+  } catch (e) {
+    setCloudStatus('error', 'Download failed: ' + e.message);
     return { ok: false, error: e.message };
   }
 }
@@ -214,7 +384,7 @@ function applyRemoteMarket(remote) {
 
 const hasMarketData = () => store.prices.size > 0 || store.quotes.size > 0;
 
-export async function connectCloud({ waitForServerSync = false } = {}) {
+export async function connectCloud() {
   clearTimeout(marketWriteTimer);
   marketWriteTimer = null;
   const { firebase, prefs } = store.settings;
@@ -231,32 +401,16 @@ export async function connectCloud({ waitForServerSync = false } = {}) {
   }
   firstSnapshot = true;
 
-  let resolveServerSync;
-  let rejectServerSync;
-  const syncedCollections = new Set();
-  const serverSync = waitForServerSync
-    ? new Promise((resolve, reject) => {
-      resolveServerSync = resolve;
-      rejectServerSync = reject;
-    })
-    : null;
-  serverSync?.catch(() => {});
-  const noteServerSnapshot = (collection, meta) => {
-    if (!waitForServerSync || meta.fromCache) return;
-    syncedCollections.add(collection);
-    if (syncedCollections.size === 3) resolveServerSync();
-  };
-  const failServerSync = (err) => {
-    if (waitForServerSync) rejectServerSync(err);
-  };
-
   // Settings: newest copy wins (Firebase config stays local).
   try {
     const remote = await cloud.loadSettings();
     if (remote && (remote.updatedAt || 0) > (store.settings.updatedAt || 0)) {
-      store.settings = deepMerge(store.settings, { ...remote, firebase: store.settings.firebase });
+      store.settings = mergeCloudSettings(remote);
       writeLS(LS_SETTINGS, store.settings);
       emit('settings:loaded');
+    }
+    if (hasLegacyCloudCredentials(remote)) {
+      await cloud.saveSettings(settingsCloudPayload());
     } else if (!remote) {
       syncSettingsToCloud();
     }
@@ -266,18 +420,19 @@ export async function connectCloud({ waitForServerSync = false } = {}) {
     (remote, meta) => {
       if (!remote) {
         if (!meta.fromCache) syncSettingsToCloud();
-      } else if ((remote.updatedAt || 0) > (store.settings.updatedAt || 0)) {
-        store.settings = deepMerge(store.settings, { ...remote, firebase: store.settings.firebase });
-        writeLS(LS_SETTINGS, store.settings);
-        emit('settings:loaded');
-      } else if (!meta.fromCache && (store.settings.updatedAt || 0) > (remote.updatedAt || 0)) {
-        syncSettingsToCloud();
+      } else {
+        if ((remote.updatedAt || 0) > (store.settings.updatedAt || 0)) {
+          store.settings = mergeCloudSettings(remote);
+          writeLS(LS_SETTINGS, store.settings);
+          emit('settings:loaded');
+        } else if (!meta.fromCache && (store.settings.updatedAt || 0) > (remote.updatedAt || 0)) {
+          syncSettingsToCloud();
+        }
+        if (!meta.fromCache && hasLegacyCloudCredentials(remote)) syncSettingsToCloud();
       }
-      noteServerSnapshot('settings', meta);
     },
     (err) => {
       setCloudStatus('error', err.code === 'permission-denied' ? 'Permission denied – check Firestore rules' : err.message);
-      failServerSync(err);
     },
   );
 
@@ -293,11 +448,9 @@ export async function connectCloud({ waitForServerSync = false } = {}) {
       }
       if (!meta.fromCache) firstSnapshot = false;
       setCloudStatus('on', meta.fromCache ? 'Firestore (offline cache)' : 'Firestore synced');
-      noteServerSnapshot('trades', meta);
     },
     (err) => {
       setCloudStatus('error', err.code === 'permission-denied' ? 'Permission denied – check Firestore rules' : err.message);
-      failServerSync(err);
     },
   );
   cloud.subscribeMarket(
@@ -310,23 +463,11 @@ export async function connectCloud({ waitForServerSync = false } = {}) {
         queueMarketSync();
       }
       if (!meta.fromCache) setCloudStatus('on', 'Firestore synced');
-      noteServerSnapshot('market', meta);
     },
     (err) => {
       setCloudStatus('error', err.code === 'permission-denied' ? 'Permission denied – check Firestore rules' : err.message);
-      failServerSync(err);
     },
   );
-  if (waitForServerSync) {
-    const timeout = setTimeout(() => failServerSync(new Error('Timed out waiting for Firestore to sync all data. Check your connection and rules.')), 20_000);
-    try {
-      await serverSync;
-    } catch (e) {
-      return { ok: false, error: e.message };
-    } finally {
-      clearTimeout(timeout);
-    }
-  }
   return { ok: true };
 }
 

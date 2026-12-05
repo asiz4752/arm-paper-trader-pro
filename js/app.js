@@ -3,7 +3,7 @@
 import { $, $$, esc, fmtINR, fmtNum, fmtSignedINR, fmtDate, fmtDateTime, pnlClass, round2,
   istParts, isMarketOpen, todayISO, toLocalInput, download, csvCell, debounce, calendarDaysBetween } from './utils.js';
 import { TICKER_ITEMS, INDEX_META } from './constants.js';
-import { store, on, emit, setSetting, setPrices, setQuotes, upsertTrade, removeTrade, connectCloud, saveSnapshot, cloud } from './store.js';
+import { store, on, emit, setSetting, setPrices, setQuotes, upsertTrade, removeTrade, connectCloud, uploadAllToFirebase, downloadAllFromFirebase, saveSnapshot, cloud } from './store.js';
 import { Simulator, UpstoxClient, LiveFeed } from './upstox-api.js';
 import { tradePnl, marginRequired } from './brokerage-calc.js';
 import { initModals, openModal, closeModal, toast, beep } from './ui.js';
@@ -15,9 +15,10 @@ const client = new UpstoxClient(() => store.settings, sim);
 
 const MAIN_TABS = ['intraday', 'delivery', 'analytics'];
 const LAST_TAB_KEY = 'ptp.lastTab.v1';
+const LEGACY_LAST_TAB_KEY = 'tp.lastTab.v1';
 function readLastTab() {
   try {
-    const tab = localStorage.getItem(LAST_TAB_KEY);
+    const tab = localStorage.getItem(LAST_TAB_KEY) || localStorage.getItem(LEGACY_LAST_TAB_KEY);
     return MAIN_TABS.includes(tab) ? tab : 'intraday';
   } catch {
     return 'intraday';
@@ -716,6 +717,44 @@ $('#live-toggle').addEventListener('change', (e) => {
   toast('info', live ? 'Live mode on' : 'Live mode off', live ? 'Using the Upstox access token from Settings.' : 'Live price updates are paused.');
 });
 
+async function transferData(direction) {
+  const buttons = [$('#btn-upload-data'), $('#btn-download-data')];
+  if (direction === 'upload' && !confirm("Upload replaces this Firebase workspace's trades, settings and market data with this browser's saved data. Continue?")) return;
+  if (direction === 'download' && !confirm("Pulling from Firebase replaces this browser's saved settings, trades, prices, quotes and selected page. Continue?")) return;
+  buttons.forEach((button) => {
+    button.disabled = true;
+    button.setAttribute('aria-busy', 'true');
+  });
+  const button = direction === 'upload' ? buttons[0] : buttons[1];
+  const originalLabel = button.textContent;
+  button.textContent = direction === 'upload' ? 'Uploading…' : 'Pulling…';
+  try {
+    const result = direction === 'upload'
+      ? await uploadAllToFirebase()
+      : await downloadAllFromFirebase();
+    if (!result.ok) throw new Error(result.error);
+    if (direction === 'upload') {
+      await saveSnapshot(todayISO(), snapshotData());
+      lastSnap = Date.now();
+    }
+    toast('success', direction === 'upload' ? 'Upload complete' : 'Pull complete',
+      direction === 'upload'
+        ? 'This browser’s settings, trades, prices, quotes and P&L are in Firebase.'
+        : 'The app now shows the data pulled from Firebase.');
+  } catch (e) {
+    toast('error', direction === 'upload' ? 'Upload failed' : 'Pull failed', e.message);
+  } finally {
+    buttons.forEach((item) => {
+      item.disabled = false;
+      item.removeAttribute('aria-busy');
+    });
+    button.textContent = originalLabel;
+  }
+}
+
+$('#btn-upload-data').addEventListener('click', () => transferData('upload'));
+$('#btn-download-data').addEventListener('click', () => transferData('download'));
+
 $('#pill-feed').addEventListener('click', () => {
   if (client.fallback) {
     client.fallback = false;
@@ -743,6 +782,7 @@ on('market:loaded', () => {
   updateTicker(store.quotes);
   renderAll();
 });
+on('ui:loaded', (tab) => showTab(tab));
 
 let lastSnap = 0;
 function maybeSnapshot() {
@@ -765,11 +805,6 @@ function snapshotData() {
   };
 }
 
-async function syncPortfolioSnapshot() {
-  await saveSnapshot(todayISO(), snapshotData());
-  lastSnap = Date.now();
-}
-
 function boot() {
   initModals();
   const order = initOrderUI({
@@ -782,7 +817,7 @@ function boot() {
     },
   });
   $('#fab').addEventListener('click', () => order.open(view.tab === 'delivery' ? 'delivery' : 'intraday'));
-  initSettingsUI({ client, syncSnapshot: syncPortfolioSnapshot });
+  initSettingsUI({ client });
 
   buildTicker();
   paintCloud(store.cloud);

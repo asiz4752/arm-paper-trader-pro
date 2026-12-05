@@ -179,32 +179,174 @@ await test('Firestore market document stores quotes and supports live data subsc
   cloud.teardown();
 });
 
-await test('manual full sync waits for Firestore and writes the reconciled data', async () => {
-  const { cloud, store, syncAllData } = await import('../js/store.js?sync-all-test');
-  store.settings.firebase = { apiKey: 'key', projectId: 'project', appId: 'app' };
-  const trade = { id: 'remote-trade', segment: 'intraday', status: 'CLOSED' };
-  const settings = { ...structuredClone(store.settings), updatedAt: 123 };
-  const market = {
-    prices: { 'NSE_INDEX|Nifty 50': 26000 },
-    quotes: { 'NSE_INDEX|Nifty 50': { ltp: 26000, change: 125, pct: 0.48 } },
-    updatedAt: 456,
+await test('Firestore replaceTrades removes records absent from the uploaded browser state', async () => {
+  const documents = new Map([
+    ['workspaces/shared-workspace/trades/old-trade', { id: 'old-trade' }],
+  ]);
+  const fs = {
+    collection: (_db, ...parts) => parts.join('/'),
+    doc: (_db, ...parts) => parts.join('/'),
+    getDocsFromServer: async (collection) => ({
+      docs: [...documents.entries()]
+        .filter(([path]) => path.startsWith(collection + '/'))
+        .map(([path, value]) => ({ id: path.split('/').at(-1), ref: path, data: () => value })),
+    }),
+    writeBatch: () => {
+      const operations = [];
+      return {
+        set: (ref, value) => operations.push({ type: 'set', ref, value }),
+        delete: (ref) => operations.push({ type: 'delete', ref }),
+        commit: async () => operations.forEach((op) => {
+          if (op.type === 'delete') documents.delete(op.ref);
+          else documents.set(op.ref, op.value);
+        }),
+      };
+    },
   };
-  const saved = {};
-  cloud.init = async () => { cloud.ready = true; return { ok: true }; };
-  cloud.loadSettings = async () => settings;
-  cloud.subscribeSettings = (cb) => (queueMicrotask(() => cb(settings, { fromCache: false })), () => {});
-  cloud.subscribeTrades = (cb) => (queueMicrotask(() => cb([trade], { fromCache: false })), () => {});
-  cloud.subscribeMarket = (cb) => (queueMicrotask(() => cb(market, { fromCache: false })), () => {});
-  cloud.saveSettings = async (value) => { saved.settings = value; };
-  cloud.bulkSaveTrades = async (value) => { saved.trades = value; };
-  cloud.saveMarket = async (value) => { saved.market = value; };
+  const cloud = new CloudDB();
+  cloud.fs = fs;
+  cloud.db = {};
+  cloud.ws = 'shared-workspace';
+  await cloud.replaceTrades([{ id: 'kept-trade', status: 'OPEN' }]);
+  assert.equal(documents.has('workspaces/shared-workspace/trades/old-trade'), false);
+  assert.deepEqual(documents.get('workspaces/shared-workspace/trades/kept-trade'), { id: 'kept-trade', status: 'OPEN' });
+});
 
-  const result = await syncAllData();
-  assert.deepEqual(result, { ok: true });
-  assert.equal(saved.settings.updatedAt, 123);
-  assert.deepEqual(saved.trades, [trade]);
-  assert.deepEqual(saved.market, market);
-  cloud.teardown();
+await test('upload sends local app data and download replaces it with Firebase state', async () => {
+  const previousStorage = globalThis.localStorage;
+  const data = new Map();
+  globalThis.localStorage = {
+    getItem: (key) => data.get(key) ?? null,
+    setItem: (key, value) => data.set(key, value),
+    removeItem: (key) => data.delete(key),
+  };
+  try {
+    const { cloud, store, uploadAllToFirebase, downloadAllFromFirebase } =
+      await import('../js/store.js?directed-transfer-test');
+    const firebase = { apiKey: 'key', projectId: 'project', appId: 'app' };
+    store.settings.firebase = firebase;
+    store.settings.prefs.workspaceId = 'shared-workspace';
+    const localSettings = structuredClone(store.settings);
+    localSettings.capital.intraday = 760000;
+    localSettings.updatedAt = 120;
+    localSettings.upstox = {
+      accessToken: 'local-access-token',
+      apiKey: 'local-api-key',
+      apiSecret: 'local-api-secret',
+      clientId: 'local-client',
+      redirectUri: 'https://localhost/callback',
+      authCode: 'local-auth-code',
+    };
+    localSettings.prefs.syncSecrets = true;
+    const localTrades = [{ id: 'local-trade', segment: 'delivery', status: 'OPEN' }];
+    const localMarket = {
+      prices: { 'NSE_INDEX|Nifty 50': 26100 },
+      quotes: { 'NSE_INDEX|Nifty 50': { ltp: 26100, change: 100, pct: 0.38 } },
+      updatedAt: 121,
+    };
+    data.set('ptp.settings.v1', JSON.stringify(localSettings));
+    data.set('ptp.trades.v1', JSON.stringify(localTrades));
+    data.set('ptp.prices.v1', JSON.stringify(localMarket.prices));
+    data.set('ptp.quotes.v1', JSON.stringify(localMarket.quotes));
+    data.set('ptp.market.updated.v1', JSON.stringify(localMarket.updatedAt));
+    data.set('tp.lastTab.v1', 'delivery');
+
+    const uploaded = {};
+    cloud.init = async () => { cloud.ready = true; return { ok: true }; };
+    cloud.saveSettings = async (value) => { uploaded.settings = value; };
+    cloud.replaceTrades = async (value) => { uploaded.trades = value; };
+    cloud.saveMarket = async (value) => { uploaded.market = value; };
+    cloud.saveUiState = async (value) => { uploaded.ui = value; };
+    cloud.loadSettings = async () => uploaded.settings;
+    cloud.subscribeSettings = (cb) => (cb(uploaded.settings, { fromCache: false }), () => {});
+    cloud.subscribeTrades = (cb) => (cb(uploaded.trades, { fromCache: false }), () => {});
+    cloud.subscribeMarket = (cb) => (cb(uploaded.market, { fromCache: false }), () => {});
+
+    assert.deepEqual(await uploadAllToFirebase(), { ok: true });
+    assert.equal(uploaded.settings.capital.intraday, 760000);
+    assert.equal(uploaded.settings.firebase, undefined);
+    assert.equal(uploaded.settings.upstox, undefined);
+    assert.equal(uploaded.settings.prefs.syncSecrets, undefined);
+    assert.deepEqual(uploaded.trades, localTrades);
+    assert.deepEqual(uploaded.market, localMarket);
+    assert.deepEqual(uploaded.ui, { lastTab: 'delivery' });
+
+    const remoteSettings = {
+      ...uploaded.settings,
+      capital: { ...uploaded.settings.capital, delivery: 2400000 },
+      upstox: { accessToken: 'remote-access-token' },
+      prefs: { ...uploaded.settings.prefs, syncSecrets: true },
+      updatedAt: 200,
+    };
+    const remoteTrades = [{ id: 'remote-trade', segment: 'intraday', status: 'CLOSED' }];
+    const remoteMarket = {
+      prices: { 'NSE_INDEX|Nifty 50': 26300 },
+      quotes: { 'NSE_INDEX|Nifty 50': { ltp: 26300, change: 300, pct: 1.15 } },
+      updatedAt: 201,
+    };
+    cloud.loadSettingsFromServer = async () => remoteSettings;
+    cloud.loadTradesFromServer = async () => remoteTrades;
+    cloud.loadMarketFromServer = async () => remoteMarket;
+    cloud.loadUiStateFromServer = async () => ({ lastTab: 'analytics' });
+    cloud.loadSettings = async () => remoteSettings;
+    cloud.subscribeSettings = (cb) => (cb(remoteSettings, { fromCache: false }), () => {});
+    cloud.subscribeTrades = (cb) => (cb(remoteTrades, { fromCache: false }), () => {});
+    cloud.subscribeMarket = (cb) => (cb(remoteMarket, { fromCache: false }), () => {});
+
+    assert.deepEqual(await downloadAllFromFirebase(), { ok: true });
+    assert.equal(store.settings.capital.delivery, 2400000);
+    assert.equal(store.settings.firebase.apiKey, firebase.apiKey);
+    assert.equal(store.settings.firebase.projectId, firebase.projectId);
+    assert.equal(store.settings.firebase.appId, firebase.appId);
+    assert.deepEqual(store.settings.upstox, localSettings.upstox);
+    assert.equal(store.settings.prefs.syncSecrets, undefined);
+    assert.deepEqual(store.trades, remoteTrades);
+    assert.equal(store.prices.get('NSE_INDEX|Nifty 50'), 26300);
+    assert.equal(store.quotes.get('NSE_INDEX|Nifty 50').pct, 1.15);
+    assert.equal(data.get('ptp.lastTab.v1'), 'analytics');
+    assert.deepEqual(JSON.parse(data.get('ptp.trades.v1')), remoteTrades);
+  } finally {
+    if (previousStorage === undefined) delete globalThis.localStorage;
+    else globalThis.localStorage = previousStorage;
+  }
+});
+
+await test('cloud settings migration keeps legacy Upstox credentials local', async () => {
+  const previousStorage = globalThis.localStorage;
+  const data = new Map();
+  globalThis.localStorage = {
+    getItem: (key) => data.get(key) ?? null,
+    setItem: (key, value) => data.set(key, value),
+  };
+  try {
+    const { cloud, store, connectCloud } = await import('../js/store.js?legacy-secret-migration-test');
+    const localUpstox = { accessToken: 'local-token', apiSecret: 'local-secret' };
+    store.settings.firebase = { apiKey: 'key', projectId: 'project', appId: 'app' };
+    store.settings.upstox = localUpstox;
+    store.settings.prefs.workspaceId = 'shared-workspace';
+    store.settings.updatedAt = 100;
+    const remoteSettings = {
+      updatedAt: 200,
+      upstox: { accessToken: 'remote-token', apiSecret: 'remote-secret' },
+      prefs: { workspaceId: 'shared-workspace', syncSecrets: true },
+    };
+    let savedSettings;
+    cloud.init = async () => { cloud.ready = true; return { ok: true }; };
+    cloud.loadSettings = async () => remoteSettings;
+    cloud.saveSettings = async (value) => { savedSettings = value; };
+    cloud.subscribeSettings = () => {};
+    cloud.subscribeTrades = () => {};
+    cloud.subscribeMarket = () => {};
+
+    assert.deepEqual(await connectCloud(), { ok: true });
+    assert.deepEqual(store.settings.upstox, localUpstox);
+    assert.equal(savedSettings.upstox, undefined);
+    assert.equal(savedSettings.prefs.syncSecrets, undefined);
+    cloud.teardown();
+  } finally {
+    if (previousStorage === undefined) delete globalThis.localStorage;
+    else globalThis.localStorage = previousStorage;
+  }
 });
 
 await test('utils formatting', () => {

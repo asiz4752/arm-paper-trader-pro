@@ -16,7 +16,7 @@ Pure static site (HTML + CSS + ES modules). No build step. Deploy on GitHub Page
 - **Target & Stop-loss automation** with toast and sound alert, plus optional intraday auto square-off
 - Journal & Analytics: win rate, average win vs loss, profit factor, expectancy, equity curve, CSV export
 - **Settings modal** with auto-save on every keystroke (localStorage plus Firestore sync)
-- **Sync all data now** control in Firebase settings to reconcile settings, trades and market data with Firestore and save a fresh portfolio snapshot
+- **Upload / Pull controls** beside LIVE to upload this browser's app data to Firebase or replace it with Firebase data
 - **LIVE ON/OFF** switch; market prices update only while live mode is on
 
 ## Quick start
@@ -40,19 +40,20 @@ Open the printed URL. The app starts with **LIVE OFF** and does not generate dum
 6. **Security rules.** In the Firestore **Rules** tab, paste the contents of `firestore.rules`.
    - The app has no login. Data lives under `workspaces/{Workspace ID}/...`. A random Workspace ID is generated for you on first run (shown in Settings). It acts like a password, so keep it private.
    - To use the same data on another device, enter the same Firebase config and the same Workspace ID there.
-   - If you sync Upstox credentials to Firestore, anyone who learns your Workspace ID can read them. Untick **Also sync Upstox credentials to Firestore** if that worries you.
+   - Firebase configuration and Upstox credentials stay in each browser and are never uploaded to Firestore. Enter the Upstox credentials separately on each device.
    - For a quick first test you can temporarily use `allow read, write: if true;`. Remove it afterwards.
 
 Firestore layout:
 
 ```
 workspaces/{id}/trades/{tradeId}       every open and closed trade
-workspaces/{id}/settings/main          capital, preferences, (optionally) Upstox credentials
+workspaces/{id}/settings/main          non-sensitive trading preferences and capital
 workspaces/{id}/market/main            latest instrument prices and index quotes
+workspaces/{id}/state/ui               selected dashboard tab
 workspaces/{id}/snapshots/{YYYY-MM-DD} portfolio snapshot, written every ~5 min while the app is open
 ```
 
-Trades, settings and market data are subscribed live from Firestore. Price/quote updates are synced at most once every 15 seconds to limit writes; other devices display the latest saved quotes and prices as they arrive. Intraday and delivery totals/final P&L are calculated from the synced trades and settings. Without Firebase the app works fully offline-first using `localStorage`.
+Use **Upload** to replace the Firebase workspace's trades and market data with this browser's saved app data. Use **Pull** to replace this browser's saved settings, trades, prices, quotes and selected dashboard tab with the workspace data. Pull requires confirmation. Firebase configuration and Upstox credentials stay local and are never uploaded. Both actions resume live Firestore subscriptions after the transfer. Intraday and delivery totals/final P&L are calculated from the transferred trades and settings. Without Firebase the app works fully offline-first using `localStorage`.
 
 ## 2. Upstox setup (live data)
 

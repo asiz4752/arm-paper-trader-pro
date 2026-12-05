@@ -1,11 +1,11 @@
 // Settings modal: every field auto-saves on input (localStorage + Firestore sync).
 
 import { $, $$, getPath, debounce } from './utils.js';
-import { store, setSetting, on, emit, connectCloud, syncAllData, cloud, clearLocalData } from './store.js';
+import { store, setSetting, on, emit, connectCloud, cloud, clearLocalData } from './store.js';
 import { parseFirebaseSnippet } from './firebase-config.js';
 import { openModal, toast } from './ui.js';
 
-export function initSettingsUI({ client, syncSnapshot }) {
+export function initSettingsUI({ client }) {
   const modal = $('#settings-modal');
   const indicator = $('#saved-indicator');
 
@@ -117,28 +117,6 @@ export function initSettingsUI({ client, syncSnapshot }) {
       result(out, true, '✓ Firestore read/write OK');
     } catch (e) {
       result(out, false, '✗ ' + (e.code === 'permission-denied' ? 'Permission denied – check Firestore rules' : e.message));
-    }
-  });
-
-  $('#btn-sync-all').addEventListener('click', async () => {
-    const button = $('#btn-sync-all');
-    const out = $('#sync-all-result');
-    button.disabled = true;
-    button.textContent = 'Syncing…';
-    out.className = 'test-result';
-    out.textContent = 'Waiting for Firestore…';
-    try {
-      const synced = await syncAllData();
-      if (!synced.ok) throw new Error(synced.error);
-      await syncSnapshot();
-      result(out, true, '✓ All data synced with Firebase');
-      toast('success', 'Sync complete', 'Settings, trades, market data and portfolio snapshot are up to date.');
-    } catch (e) {
-      result(out, false, '✗ ' + e.message);
-      toast('error', 'Sync failed', e.message);
-    } finally {
-      button.disabled = false;
-      button.textContent = 'Sync all data now';
     }
   });
 

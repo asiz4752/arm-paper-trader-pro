@@ -47,7 +47,6 @@ export const DEFAULT_SETTINGS = {
     pollMs: 2000,           // live price refresh interval
     proxyUrl: '',           // optional CORS proxy (see /api/upstox.js)
     workspaceId: randomId(), // Firestore workspace (lets several devices share one data set)
-    syncSecrets: true,      // also sync Upstox credentials to Firestore
     sound: true,
     autoSquareOff: false,
     squareOffTime: '15:20',

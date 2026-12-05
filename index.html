@@ -29,6 +29,10 @@
       <span class="slider"></span>
       <span class="switch-label" id="live-toggle-label">LIVE OFF</span>
     </label>
+    <div class="data-transfer" aria-label="Firebase data transfer">
+      <button type="button" class="btn small" id="btn-upload-data" title="Upload this browser's app data to Firebase">Upload</button>
+      <button type="button" class="btn small" id="btn-download-data" title="Replace this browser's app data with Firebase data">Pull</button>
+    </div>
     <button class="icon-btn" id="btn-settings" aria-label="Settings" title="Settings">
       <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.7 1.7 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.8-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-1.1-1.5 1.7 1.7 0 0 0-1.8.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.8 1.7 1.7 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.5-1.1 1.7 1.7 0 0 0-.3-1.8l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.8.3H9a1.7 1.7 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.8-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.8V9a1.7 1.7 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1z"/></svg>
     </button>
@@ -273,7 +277,7 @@
       <span class="saved" id="saved-indicator">✓ Saved</span>
       <button class="icon-btn close" data-close aria-label="Close">✕</button>
     </div>
-    <p class="hint">Every field saves automatically as you type or paste, in this browser and (when Firebase is connected) in Firestore.</p>
+    <p class="hint">Settings save automatically in this browser. Trading preferences sync to Firebase when connected; Firebase configuration and Upstox credentials stay on this device.</p>
 
     <div class="settings-grid">
       <fieldset>
@@ -311,12 +315,8 @@
         </div>
         <label class="field"><span>Workspace ID <em>(use the same Firebase config and ID on every device)</em></span><input data-setting="prefs.workspaceId" spellcheck="false" /></label>
         <p class="hint">Trades, settings, latest market prices and index quotes sync automatically to this workspace. To use the same account on a phone, enter the same Firebase config and Workspace ID there.</p>
-        <label class="check"><input type="checkbox" data-setting="prefs.syncSecrets" /> Also sync Upstox credentials to Firestore</label>
+        <p class="hint">For security, Upstox credentials must be entered separately on each device and are never uploaded to Firebase.</p>
         <div class="btn-row"><button type="button" class="btn small" id="btn-test-firebase">Verify Firebase connection</button><span class="test-result" id="test-firebase"></span></div>
-        <div class="btn-row">
-          <button type="button" class="btn small primary" id="btn-sync-all">Sync all data now</button>
-          <span class="test-result" id="sync-all-result" role="status" aria-live="polite"></span>
-        </div>
       </fieldset>
 
       <fieldset>

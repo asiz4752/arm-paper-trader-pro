@@ -4,6 +4,7 @@
 //   workspaces/{workspaceId}/trades/{tradeId}
 //   workspaces/{workspaceId}/settings/main
 //   workspaces/{workspaceId}/market/main
+//   workspaces/{workspaceId}/state/ui
 //   workspaces/{workspaceId}/snapshots/{YYYY-MM-DD}
 
 const SDK = 'https://www.gstatic.com/firebasejs/10.12.2';
@@ -100,6 +101,11 @@ export class CloudDB {
     return snap.exists() ? snap.data() : null;
   }
 
+  async loadSettingsFromServer() {
+    const snap = await this.fs.getDocFromServer(this._doc('settings', 'main'));
+    return snap.exists() ? snap.data() : null;
+  }
+
   subscribeSettings(cb, onError) {
     this.unsubSettings?.();
     this.unsubSettings = this.fs.onSnapshot(
@@ -111,6 +117,17 @@ export class CloudDB {
   }
 
   saveMarket(data) { return this.fs.setDoc(this._doc('market', 'main'), clean(data)); }
+  async loadMarketFromServer() {
+    const snap = await this.fs.getDocFromServer(this._doc('market', 'main'));
+    return snap.exists() ? snap.data() : null;
+  }
+
+  saveUiState(data) { return this.fs.setDoc(this._doc('state', 'ui'), clean(data)); }
+  async loadUiStateFromServer() {
+    const snap = await this.fs.getDocFromServer(this._doc('state', 'ui'));
+    return snap.exists() ? snap.data() : null;
+  }
+
   subscribeMarket(cb, onError) {
     this.unsubMarket?.();
     this.unsubMarket = this.fs.onSnapshot(
@@ -125,10 +142,35 @@ export class CloudDB {
     return this.fs.setDoc(this._doc('snapshots', dateKey), clean({ ...data, at: Date.now() }), { merge: true });
   }
 
+  async loadTradesFromServer() {
+    const snap = await this.fs.getDocsFromServer(this._col('trades'));
+    return snap.docs.map((d) => d.data());
+  }
+
   async bulkSaveTrades(trades) {
     for (let i = 0; i < trades.length; i += 400) {
       const batch = this.fs.writeBatch(this.db);
       trades.slice(i, i + 400).forEach((t) => batch.set(this._doc('trades', t.id), clean(t)));
+      await batch.commit();
+    }
+  }
+
+  async replaceTrades(trades) {
+    if (!Array.isArray(trades) || trades.some((trade) => !trade || typeof trade.id !== 'string' || !trade.id)) {
+      throw new Error('Cannot upload trades: every trade must have an ID.');
+    }
+    const remote = await this.fs.getDocsFromServer(this._col('trades'));
+    const localIds = new Set(trades.map((trade) => trade.id));
+    const writes = [
+      ...remote.docs.filter((doc) => !localIds.has(doc.id)).map((doc) => ({ type: 'delete', ref: doc.ref })),
+      ...trades.map((trade) => ({ type: 'set', ref: this._doc('trades', trade.id), data: clean(trade) })),
+    ];
+    for (let i = 0; i < writes.length; i += 400) {
+      const batch = this.fs.writeBatch(this.db);
+      writes.slice(i, i + 400).forEach((write) => {
+        if (write.type === 'delete') batch.delete(write.ref);
+        else batch.set(write.ref, write.data);
+      });
       await batch.commit();
     }
   }
