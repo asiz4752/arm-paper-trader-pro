@@ -313,8 +313,9 @@
           <label class="field"><span>storageBucket</span><input data-setting="firebase.storageBucket" spellcheck="false" /></label>
           <label class="field"><span>messagingSenderId</span><input data-setting="firebase.messagingSenderId" spellcheck="false" /></label>
         </div>
-        <label class="field"><span>Workspace ID <em>(use the same Firebase config and ID on every device)</em></span><input data-setting="prefs.workspaceId" spellcheck="false" /></label>
-        <p class="hint">Trades, settings, latest market prices and index quotes sync automatically to this workspace. To use the same account on a phone, enter the same Firebase config and Workspace ID there.</p>
+        <label class="field"><span>Shared Workspace ID <em>(choose one and enter it on every device)</em></span><input data-setting="prefs.workspaceId" spellcheck="false" autocomplete="off" /></label>
+        <p class="hint">Workspace IDs are no longer generated per device. Choose one long, random ID and use it with this Firebase project on every device.</p>
+        <p class="hint">Trades, settings, latest market prices and index quotes sync automatically to this workspace.</p>
         <p class="hint">For security, Upstox credentials must be entered separately on each device and are never uploaded to Firebase.</p>
         <div class="btn-row"><button type="button" class="btn small" id="btn-test-firebase">Verify Firebase connection</button><span class="test-result" id="test-firebase"></span></div>
       </fieldset>

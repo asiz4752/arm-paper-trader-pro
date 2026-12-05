@@ -52,7 +52,7 @@ export const store = {
   cloud: { status: 'off', text: 'Local only' },
 };
 
-// Persist the first-run defaults so the generated workspace ID stays stable across reloads.
+// Persist first-run defaults so settings remain stable across reloads.
 try {
   if (!localStorage.getItem(LS_SETTINGS)) writeLS(LS_SETTINGS, store.settings);
 } catch { /* storage unavailable */ }
@@ -167,12 +167,14 @@ function settingsCloudPayload() {
   const payload = structuredClone(rest);
   delete payload.upstox;
   delete payload.prefs.syncSecrets;
+  delete payload.prefs.workspaceId;
   return payload;
 }
 
 function mergeCloudSettings(remote) {
   const settings = deepMerge(store.settings, { ...remote, firebase: store.settings.firebase });
   settings.upstox = structuredClone(store.settings.upstox);
+  settings.prefs.workspaceId = store.settings.prefs.workspaceId;
   delete settings.prefs.syncSecrets;
   return settings;
 }
@@ -183,10 +185,11 @@ function readLastTab() {
   return MAIN_TABS.includes(current) ? current : MAIN_TABS.includes(legacy) ? legacy : 'intraday';
 }
 
-function hasLegacyCloudCredentials(settings) {
+function hasLegacyCloudSettings(settings) {
   return settings && (
     Object.prototype.hasOwnProperty.call(settings, 'upstox') ||
-    settings.prefs?.syncSecrets !== undefined
+    settings.prefs?.syncSecrets !== undefined ||
+    settings.prefs?.workspaceId !== undefined
   );
 }
 
@@ -315,10 +318,8 @@ export async function downloadAllFromFirebase() {
     const settings = deepMerge(DEFAULT_SETTINGS, remoteSettings || {});
     settings.firebase = store.settings.firebase;
     settings.upstox = structuredClone(store.settings.upstox);
+    settings.prefs.workspaceId = store.settings.prefs.workspaceId;
     delete settings.prefs.syncSecrets;
-    if (!remoteSettings?.prefs?.workspaceId) {
-      settings.prefs.workspaceId = store.settings.prefs.workspaceId;
-    }
     if (!Array.isArray(remoteTrades)) throw new Error('Firebase returned an invalid trades list.');
     const market = marketData(remoteMarket);
     const lastTab = MAIN_TABS.includes(remoteUiState?.lastTab) ? remoteUiState.lastTab : 'intraday';
@@ -409,7 +410,7 @@ export async function connectCloud() {
       writeLS(LS_SETTINGS, store.settings);
       emit('settings:loaded');
     }
-    if (hasLegacyCloudCredentials(remote)) {
+    if (hasLegacyCloudSettings(remote)) {
       await cloud.saveSettings(settingsCloudPayload());
     } else if (!remote) {
       syncSettingsToCloud();
@@ -428,7 +429,7 @@ export async function connectCloud() {
         } else if (!meta.fromCache && (store.settings.updatedAt || 0) > (remote.updatedAt || 0)) {
           syncSettingsToCloud();
         }
-        if (!meta.fromCache && hasLegacyCloudCredentials(remote)) syncSettingsToCloud();
+        if (!meta.fromCache && hasLegacyCloudSettings(remote)) syncSettingsToCloud();
       }
     },
     (err) => {

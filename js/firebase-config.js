@@ -37,9 +37,11 @@ export class CloudDB {
   }
 
   /** Initialise (or re-initialise) the connection. Returns {ok, error?} */
-  async init(config, workspaceId = 'default') {
+  async init(config, workspaceId) {
     this.teardown();
     if (!isFirebaseConfigured(config)) return { ok: false, error: 'Firebase config incomplete (need apiKey, projectId, appId)' };
+    const sharedWorkspaceId = workspaceId?.trim();
+    if (!sharedWorkspaceId) return { ok: false, error: 'Enter the same Workspace ID in Settings on every device' };
     try {
       const [{ initializeApp, getApps, deleteApp }, fs] = await Promise.all([
         import(`${SDK}/firebase-app.js`),
@@ -50,7 +52,7 @@ export class CloudDB {
       const app = initializeApp({ ...config });
       this.fs = fs;
       this.db = fs.initializeFirestore(app, { ignoreUndefinedProperties: true });
-      this.ws = (workspaceId || 'default').trim() || 'default';
+      this.ws = sharedWorkspaceId;
       this.ready = true;
       return { ok: true };
     } catch (e) {

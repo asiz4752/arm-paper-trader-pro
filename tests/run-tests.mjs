@@ -267,6 +267,7 @@ await test('upload sends local app data and download replaces it with Firebase s
     assert.equal(uploaded.settings.firebase, undefined);
     assert.equal(uploaded.settings.upstox, undefined);
     assert.equal(uploaded.settings.prefs.syncSecrets, undefined);
+    assert.equal(uploaded.settings.prefs.workspaceId, undefined);
     assert.deepEqual(uploaded.trades, localTrades);
     assert.deepEqual(uploaded.market, localMarket);
     assert.deepEqual(uploaded.ui, { lastTab: 'delivery' });
@@ -298,6 +299,7 @@ await test('upload sends local app data and download replaces it with Firebase s
     assert.equal(store.settings.firebase.apiKey, firebase.apiKey);
     assert.equal(store.settings.firebase.projectId, firebase.projectId);
     assert.equal(store.settings.firebase.appId, firebase.appId);
+    assert.equal(store.settings.prefs.workspaceId, 'shared-workspace');
     assert.deepEqual(store.settings.upstox, localSettings.upstox);
     assert.equal(store.settings.prefs.syncSecrets, undefined);
     assert.deepEqual(store.trades, remoteTrades);
@@ -309,6 +311,12 @@ await test('upload sends local app data and download replaces it with Firebase s
     if (previousStorage === undefined) delete globalThis.localStorage;
     else globalThis.localStorage = previousStorage;
   }
+});
+
+await test('Firestore refuses connections without an explicit shared workspace ID', async () => {
+  const cloud = new CloudDB();
+  const result = await cloud.init({ apiKey: 'key', projectId: 'project', appId: 'app' }, '');
+  assert.deepEqual(result, { ok: false, error: 'Enter the same Workspace ID in Settings on every device' });
 });
 
 await test('cloud settings migration keeps legacy Upstox credentials local', async () => {
@@ -342,6 +350,7 @@ await test('cloud settings migration keeps legacy Upstox credentials local', asy
     assert.deepEqual(store.settings.upstox, localUpstox);
     assert.equal(savedSettings.upstox, undefined);
     assert.equal(savedSettings.prefs.syncSecrets, undefined);
+    assert.equal(savedSettings.prefs.workspaceId, undefined);
     cloud.teardown();
   } finally {
     if (previousStorage === undefined) delete globalThis.localStorage;

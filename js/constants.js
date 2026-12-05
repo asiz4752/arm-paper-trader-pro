@@ -32,11 +32,6 @@ export const POPULAR_STOCKS = {
   ONGC: 250, NTPC: 340, POWERGRID: 290, COALINDIA: 400, TITAN: 3500,
 };
 
-// Random workspace ID generated once per browser (persisted on first load by store.js).
-// Same ID on another device = same Firestore data. Also keeps the bundled Firestore rules satisfied (>= 12 chars).
-const randomId = () =>
-  'pt-' + (globalThis.crypto?.randomUUID?.().replace(/-/g, '').slice(0, 20) ?? Math.random().toString(36).slice(2, 12) + Math.random().toString(36).slice(2, 12));
-
 export const DEFAULT_SETTINGS = {
   upstox: { accessToken: '', apiKey: '', apiSecret: '', clientId: '', redirectUri: '', authCode: '' },
   firebase: { apiKey: '', authDomain: '', projectId: '', storageBucket: '', messagingSenderId: '', appId: '' },
@@ -46,7 +41,7 @@ export const DEFAULT_SETTINGS = {
     autoFallback: true,     // switch to simulation automatically if Upstox rejects the token
     pollMs: 2000,           // live price refresh interval
     proxyUrl: '',           // optional CORS proxy (see /api/upstox.js)
-    workspaceId: randomId(), // Firestore workspace (lets several devices share one data set)
+    workspaceId: '',         // Set the same private workspace ID on every device
     sound: true,
     autoSquareOff: false,
     squareOffTime: '15:20',

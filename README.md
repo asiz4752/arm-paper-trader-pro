@@ -38,10 +38,10 @@ Open the printed URL. The app starts with **LIVE OFF** and does not generate dum
 4. In ARM Paper Trader Pro click the gear icon. Under **Firebase Firestore**, paste the whole snippet into the paste box. The fields fill themselves in. Or fill them one by one.
 5. Click **Verify Firebase connection**. The header pill should turn to "Cloud synced".
 6. **Security rules.** In the Firestore **Rules** tab, paste the contents of `firestore.rules`.
-   - The app has no login. Data lives under `workspaces/{Workspace ID}/...`. A random Workspace ID is generated for you on first run (shown in Settings). It acts like a password, so keep it private.
-   - To use the same data on another device, enter the same Firebase config and the same Workspace ID there.
+   - The app has no login. Data lives under `workspaces/{Workspace ID}/...`. No Workspace ID is generated per device; choose one long random ID in Settings and use that same ID on every device. It acts like a password, so keep it private.
+   - Workspace IDs are not included in synced settings. Each device must be configured with the same Firebase project and Workspace ID.
    - Firebase configuration and Upstox credentials stay in each browser and are never uploaded to Firestore. Enter the Upstox credentials separately on each device.
-   - For a quick first test you can temporarily use `allow read, write: if true;`. Remove it afterwards.
+   - Do not use public `allow read, write: if true;` rules; they expose all workspace data.
 
 Firestore layout:
 
