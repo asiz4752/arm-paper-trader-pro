@@ -720,14 +720,14 @@ $('#live-toggle').addEventListener('change', (e) => {
 async function transferData(direction) {
   const buttons = [$('#btn-upload-data'), $('#btn-download-data')];
   if (direction === 'upload' && !confirm("Upload replaces this Firebase workspace's trades, settings and market data with this browser's saved data. Continue?")) return;
-  if (direction === 'download' && !confirm("Pulling from Firebase replaces this browser's saved settings, trades, prices, quotes and selected page. Continue?")) return;
+  if (direction === 'download' && !confirm("Syncing from Firebase replaces this browser's saved settings, trades, prices, quotes and selected page. Continue?")) return;
   buttons.forEach((button) => {
     button.disabled = true;
     button.setAttribute('aria-busy', 'true');
   });
   const button = direction === 'upload' ? buttons[0] : buttons[1];
   const originalLabel = button.textContent;
-  button.textContent = direction === 'upload' ? 'Uploading…' : 'Pulling…';
+  button.textContent = direction === 'upload' ? 'Uploading…' : 'Syncing…';
   try {
     const result = direction === 'upload'
       ? await uploadAllToFirebase()
@@ -737,12 +737,12 @@ async function transferData(direction) {
       await saveSnapshot(todayISO(), snapshotData());
       lastSnap = Date.now();
     }
-    toast('success', direction === 'upload' ? 'Upload complete' : 'Pull complete',
+    toast('success', direction === 'upload' ? 'Upload complete' : 'Sync complete',
       direction === 'upload'
         ? 'This browser’s settings, trades, prices, quotes and P&L are in Firebase.'
-        : 'The app now shows the data pulled from Firebase.');
+        : 'The app now shows the data from Firebase.');
   } catch (e) {
-    toast('error', direction === 'upload' ? 'Upload failed' : 'Pull failed', e.message);
+    toast('error', direction === 'upload' ? 'Upload failed' : 'Sync failed', e.message);
   } finally {
     buttons.forEach((item) => {
       item.disabled = false;

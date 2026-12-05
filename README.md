@@ -53,7 +53,7 @@ workspaces/{id}/state/ui               selected dashboard tab
 workspaces/{id}/snapshots/{YYYY-MM-DD} portfolio snapshot, written every ~5 min while the app is open
 ```
 
-Use **Upload** to replace the Firebase workspace's trades and market data with this browser's saved app data. Use **Pull** to replace this browser's saved settings, trades, prices, quotes and selected dashboard tab with the workspace data. Pull requires confirmation. Firebase configuration and Upstox credentials stay local and are never uploaded. Both actions resume live Firestore subscriptions after the transfer. Intraday and delivery totals/final P&L are calculated from the transferred trades and settings. Without Firebase the app works fully offline-first using `localStorage`.
+Use **Upload** to replace the Firebase workspace's trades and market data with this browser's saved app data. Use **Sync** to replace this browser's saved settings, trades, prices, quotes and selected dashboard tab with the workspace data. Sync requires confirmation. Firebase configuration and Upstox credentials stay local and are never uploaded. Both actions resume live Firestore subscriptions after the transfer. Intraday and delivery totals/final P&L are calculated from the transferred trades and settings. Without Firebase the app works fully offline-first using `localStorage`.
 
 ## 2. Upstox setup (live data)
 

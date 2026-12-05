@@ -344,10 +344,10 @@ export async function downloadAllFromFirebase() {
 
     const connection = await connectCloud();
     if (!connection.ok) throw new Error(connection.error);
-    setCloudStatus('on', 'All Firebase data downloaded');
+    setCloudStatus('on', 'All Firebase data synchronized');
     return { ok: true };
   } catch (e) {
-    setCloudStatus('error', 'Download failed: ' + e.message);
+    setCloudStatus('error', 'Sync failed: ' + e.message);
     return { ok: false, error: e.message };
   }
 }
