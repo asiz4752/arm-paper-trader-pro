@@ -2,7 +2,7 @@
 import assert from 'node:assert/strict';
 import { legCharges, tradePnl, grossPnl, marginRequired, previewCharges, intradayReferenceLevels } from '../js/brokerage-calc.js';
 import { Simulator, simExpiries, simStrikes, blackScholes } from '../js/simulator.js';
-import { parseFirebaseSnippet, isFirebaseConfigured } from '../js/firebase-config.js';
+import { CloudDB, parseFirebaseSnippet, isFirebaseConfigured } from '../js/firebase-config.js';
 import { UpstoxClient, LiveFeed } from '../js/upstox-api.js';
 import { DEFAULT_SETTINGS, TICKER_ITEMS } from '../js/constants.js';
 import { shortExpiry, fmtINR, fmtSignedINR, round2, calendarDaysBetween } from '../js/utils.js';
@@ -138,6 +138,75 @@ await test('firebase snippet parser', () => {
   assert.ok(!isFirebaseConfigured({ apiKey: 'x' }));
 });
 
+await test('Firestore market document stores quotes and supports live data subscriptions', async () => {
+  const docs = new Map();
+  const subscribers = new Map();
+  const fs = {
+    doc: (_db, ...parts) => parts.join('/'),
+    setDoc: async (path, value) => docs.set(path, value),
+    onSnapshot: (path, callback) => {
+      subscribers.set(path, callback);
+      return () => subscribers.delete(path);
+    },
+  };
+  const cloud = new CloudDB();
+  cloud.fs = fs;
+  cloud.db = {};
+  cloud.ws = 'shared-workspace';
+  cloud.ready = true;
+
+  const market = {
+    prices: { 'NSE_INDEX|Nifty 50': 26000 },
+    quotes: { 'NSE_INDEX|Nifty 50': { ltp: 26000, change: 125, pct: 0.48 } },
+    updatedAt: 123,
+  };
+  await cloud.saveMarket(market);
+  assert.deepEqual(docs.get('workspaces/shared-workspace/market/main'), market);
+
+  let receivedMarket;
+  let receivedSettings;
+  cloud.subscribeMarket((value) => { receivedMarket = value; });
+  cloud.subscribeSettings((value) => { receivedSettings = value; });
+  const snapshot = (path) => ({
+    exists: () => docs.has(path),
+    data: () => docs.get(path),
+    metadata: { fromCache: false },
+  });
+  subscribers.get('workspaces/shared-workspace/market/main')(snapshot('workspaces/shared-workspace/market/main'));
+  subscribers.get('workspaces/shared-workspace/settings/main')(snapshot('workspaces/shared-workspace/settings/main'));
+  assert.deepEqual(receivedMarket, market);
+  assert.equal(receivedSettings, null);
+  cloud.teardown();
+});
+
+await test('manual full sync waits for Firestore and writes the reconciled data', async () => {
+  const { cloud, store, syncAllData } = await import('../js/store.js?sync-all-test');
+  store.settings.firebase = { apiKey: 'key', projectId: 'project', appId: 'app' };
+  const trade = { id: 'remote-trade', segment: 'intraday', status: 'CLOSED' };
+  const settings = { ...structuredClone(store.settings), updatedAt: 123 };
+  const market = {
+    prices: { 'NSE_INDEX|Nifty 50': 26000 },
+    quotes: { 'NSE_INDEX|Nifty 50': { ltp: 26000, change: 125, pct: 0.48 } },
+    updatedAt: 456,
+  };
+  const saved = {};
+  cloud.init = async () => { cloud.ready = true; return { ok: true }; };
+  cloud.loadSettings = async () => settings;
+  cloud.subscribeSettings = (cb) => (queueMicrotask(() => cb(settings, { fromCache: false })), () => {});
+  cloud.subscribeTrades = (cb) => (queueMicrotask(() => cb([trade], { fromCache: false })), () => {});
+  cloud.subscribeMarket = (cb) => (queueMicrotask(() => cb(market, { fromCache: false })), () => {});
+  cloud.saveSettings = async (value) => { saved.settings = value; };
+  cloud.bulkSaveTrades = async (value) => { saved.trades = value; };
+  cloud.saveMarket = async (value) => { saved.market = value; };
+
+  const result = await syncAllData();
+  assert.deepEqual(result, { ok: true });
+  assert.equal(saved.settings.updatedAt, 123);
+  assert.deepEqual(saved.trades, [trade]);
+  assert.deepEqual(saved.market, market);
+  cloud.teardown();
+});
+
 await test('utils formatting', () => {
   assert.equal(shortExpiry('2026-12-01'), '01DEC26');
   assert.equal(fmtINR(-1234567.5), '-12,34,567.50');
@@ -166,10 +235,12 @@ await test('last received prices persist when live mode is turned off and across
     first.setQuotes(new Map([['NSE_INDEX|Nifty 50', { ltp: 26000, change: 125, pct: 0.48 }]]));
     first.store.settings.prefs.simMode = true;
     assert.equal(first.store.prices.get('NSE_EQ|RELIANCE'), 1234.5);
+    assert.ok(first.store.marketUpdatedAt > 0);
     const reloaded = await import('../js/store.js?price-cache-reloaded');
     assert.equal(reloaded.store.prices.get('NSE_EQ|RELIANCE'), 1234.5);
     assert.equal(reloaded.store.prices.get('NSE_FO|123'), 87.25);
     assert.deepEqual(reloaded.store.quotes.get('NSE_INDEX|Nifty 50'), { ltp: 26000, change: 125, pct: 0.48 });
+    assert.equal(reloaded.store.marketUpdatedAt, first.store.marketUpdatedAt);
     reloaded.setPrices(new Map([['NSE_EQ|RELIANCE', Number.NaN], ['NSE_FO|123', -1]]));
     reloaded.setQuotes(new Map([['NSE_INDEX|Nifty 50', { ltp: Number.NaN, change: 125, pct: 0.48 }]]));
     assert.equal(reloaded.store.prices.get('NSE_EQ|RELIANCE'), 1234.5);

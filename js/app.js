@@ -688,7 +688,9 @@ const feed = new LiveFeed(client, {
 });
 
 on('poll-now', () => feed.poll());
+let lastFeedMode = store.settings.prefs.simMode;
 on('mode:changed', () => {
+  lastFeedMode = store.settings.prefs.simMode;
   syncLiveToggle();
   if (store.settings.prefs.simMode) {
     feed.stop();
@@ -732,13 +734,26 @@ function paintCloud({ status, text }) {
 on('cloud:status', paintCloud);
 on('trades', () => renderAll());
 on('settings:saved', () => updateSummary());
+on('settings:loaded', () => {
+  syncLiveToggle();
+  if (store.settings.prefs.simMode !== lastFeedMode) emit('mode:changed');
+  else renderAll();
+});
+on('market:loaded', () => {
+  updateTicker(store.quotes);
+  renderAll();
+});
 
 let lastSnap = 0;
 function maybeSnapshot() {
   if (!cloud.ready || Date.now() - lastSnap < 5 * 60 * 1000) return;
   lastSnap = Date.now();
+  saveSnapshot(todayISO(), snapshotData()).catch(() => {});
+}
+
+function snapshotData() {
   const T = computeTotals();
-  saveSnapshot(todayISO(), {
+  return {
     date: todayISO(),
     combinedNet: round2(T.intraday.real + T.intraday.unreal + T.delivery.real + T.delivery.unreal),
     intradayNet: round2(T.intraday.real + T.intraday.unreal),
@@ -747,7 +762,12 @@ function maybeSnapshot() {
     deliveryInvested: round2(T.delivery.invested),
     deliveryValue: round2(T.delivery.current),
     mode: client.isSim ? 'sim' : 'live',
-  });
+  };
+}
+
+async function syncPortfolioSnapshot() {
+  await saveSnapshot(todayISO(), snapshotData());
+  lastSnap = Date.now();
 }
 
 function boot() {
@@ -762,7 +782,7 @@ function boot() {
     },
   });
   $('#fab').addEventListener('click', () => order.open(view.tab === 'delivery' ? 'delivery' : 'intraday'));
-  initSettingsUI({ client });
+  initSettingsUI({ client, syncSnapshot: syncPortfolioSnapshot });
 
   buildTicker();
   paintCloud(store.cloud);

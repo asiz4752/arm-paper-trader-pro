@@ -16,6 +16,7 @@ Pure static site (HTML + CSS + ES modules). No build step. Deploy on GitHub Page
 - **Target & Stop-loss automation** with toast and sound alert, plus optional intraday auto square-off
 - Journal & Analytics: win rate, average win vs loss, profit factor, expectancy, equity curve, CSV export
 - **Settings modal** with auto-save on every keystroke (localStorage plus Firestore sync)
+- **Sync all data now** control in Firebase settings to reconcile settings, trades and market data with Firestore and save a fresh portfolio snapshot
 - **LIVE ON/OFF** switch; market prices update only while live mode is on
 
 ## Quick start
@@ -47,10 +48,11 @@ Firestore layout:
 ```
 workspaces/{id}/trades/{tradeId}       every open and closed trade
 workspaces/{id}/settings/main          capital, preferences, (optionally) Upstox credentials
+workspaces/{id}/market/main            latest instrument prices and index quotes
 workspaces/{id}/snapshots/{YYYY-MM-DD} portfolio snapshot, written every ~5 min while the app is open
 ```
 
-Without Firebase the app works fully offline-first using `localStorage`.
+Trades, settings and market data are subscribed live from Firestore. Price/quote updates are synced at most once every 15 seconds to limit writes; other devices display the latest saved quotes and prices as they arrive. Intraday and delivery totals/final P&L are calculated from the synced trades and settings. Without Firebase the app works fully offline-first using `localStorage`.
 
 ## 2. Upstox setup (live data)
 
@@ -75,7 +77,7 @@ GitHub Pages can't run the proxy. Host the proxy on Vercel and point a Pages-hos
 ### How live data works
 
 - Index ticker: `GET /v2/market-quote/quotes`. Open-position and ticket prices: `GET /v2/market-quote/ltp`, polled every 2 s (configurable). This keeps the app a static site with no protobuf decoder. Swapping in the WebSocket v3 feed would only touch `LiveFeed` in `js/upstox-api.js`.
-- The latest received prices and ticker changes are cached in this browser. Turning LIVE off or reloading the page keeps the last saved values visible until newer live quotes arrive.
+- The latest received prices and ticker changes are cached in this browser and, when connected, in the shared Firestore workspace. Turning LIVE off or reloading the page keeps the last saved values visible until newer live quotes arrive.
 - Option contracts and equity symbols come from Upstox's daily instrument files (`NSE.json.gz`, `BSE.json.gz`). They are cached in IndexedDB and refreshed each day. If they can't be loaded, paste an instrument key (for example `NSE_EQ|INE002A01018`) into the **Instrument key** box.
 
 ## 3. Deploy

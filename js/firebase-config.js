@@ -3,6 +3,7 @@
 // Data layout (one "workspace" per Workspace ID, so several devices can share the same data):
 //   workspaces/{workspaceId}/trades/{tradeId}
 //   workspaces/{workspaceId}/settings/main
+//   workspaces/{workspaceId}/market/main
 //   workspaces/{workspaceId}/snapshots/{YYYY-MM-DD}
 
 const SDK = 'https://www.gstatic.com/firebasejs/10.12.2';
@@ -29,6 +30,8 @@ export class CloudDB {
     this.db = null;
     this.ws = 'default';
     this.unsubTrades = null;
+    this.unsubSettings = null;
+    this.unsubMarket = null;
     this.configKey = '';
   }
 
@@ -57,7 +60,11 @@ export class CloudDB {
 
   teardown() {
     this.unsubTrades?.();
+    this.unsubSettings?.();
+    this.unsubMarket?.();
     this.unsubTrades = null;
+    this.unsubSettings = null;
+    this.unsubMarket = null;
     this.ready = false;
   }
 
@@ -91,6 +98,27 @@ export class CloudDB {
   async loadSettings() {
     const snap = await this.fs.getDoc(this._doc('settings', 'main'));
     return snap.exists() ? snap.data() : null;
+  }
+
+  subscribeSettings(cb, onError) {
+    this.unsubSettings?.();
+    this.unsubSettings = this.fs.onSnapshot(
+      this._doc('settings', 'main'),
+      (snap) => cb(snap.exists() ? snap.data() : null, { fromCache: snap.metadata.fromCache }),
+      (err) => onError?.(err),
+    );
+    return this.unsubSettings;
+  }
+
+  saveMarket(data) { return this.fs.setDoc(this._doc('market', 'main'), clean(data)); }
+  subscribeMarket(cb, onError) {
+    this.unsubMarket?.();
+    this.unsubMarket = this.fs.onSnapshot(
+      this._doc('market', 'main'),
+      (snap) => cb(snap.exists() ? snap.data() : null, { fromCache: snap.metadata.fromCache }),
+      (err) => onError?.(err),
+    );
+    return this.unsubMarket;
   }
 
   saveSnapshot(dateKey, data) {
