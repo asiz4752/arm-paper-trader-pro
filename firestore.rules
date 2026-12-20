@@ -1,0 +1,15 @@
+rules_version = '2';
+
+// ---------------------------------------------------------------------------
+// PAPER TRADER PRO – Firestore rules
+//
+// This app has no login screen, so data is scoped by the shared Workspace ID
+// entered in Settings. Use a long random value and keep it private.
+// ---------------------------------------------------------------------------
+service cloud.firestore {
+  match /databases/{database}/documents {
+    match /workspaces/{workspaceId}/{document=**} {
+      allow read, write: if workspaceId.size() >= 20;   // blocks short/guessable IDs such as "default"
+    }
+  }
+}
