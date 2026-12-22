@@ -16,13 +16,30 @@ export function initOrderUI({ client, getAvailable, onPlaced }) {
 
   const o = {
     seg: 'intraday',
-    d: { otype: 'MARKET', inst: null },
+    d: { otype: 'MARKET', side: 'BUY', inst: null },
     i: { index: 'NIFTY', opt: 'CE', side: 'BUY', otype: 'MARKET', inst: null, token: 0 },
   };
   let autoIntradayTarget = true;
   let autoIntradayStop = true;
   let autoDeliveryTarget = true;
   let autoDeliveryStop = true;
+  const DELIVERY_SECTION_KEY = 'ptp.delivery.lastSection.v1';
+  const DELIVERY_QTY_KEY = 'ptp.delivery.lastQty.v1';
+
+  function readSavedDeliveryValue(key, fallback) {
+    try {
+      const value = localStorage.getItem(key);
+      return value ?? fallback;
+    } catch {
+      return fallback;
+    }
+  }
+
+  function saveDeliveryValue(key, value) {
+    try {
+      localStorage.setItem(key, String(value));
+    } catch {}
+  }
 
   const num = (sel) => {
     const v = $(sel).value;
@@ -31,12 +48,14 @@ export function initOrderUI({ client, getAvailable, onPlaced }) {
   function refreshSectionOptions() {
     const sections = Array.isArray(store.settings.prefs.tradeSections)
       ? store.settings.prefs.tradeSections : [{ id: 'default', name: 'General' }];
-    for (const sel of ['#d-section', '#i-section']) {
+    for (const sel of ['#d-section']) {
       const select = $(sel);
       if (!select) continue;
-      const previous = select.value;
+      const previous = select.value || readSavedDeliveryValue(DELIVERY_SECTION_KEY, 'default');
       select.innerHTML = sections.map((s) => `<option value="${esc(s.id)}">${esc(s.name)}</option>`).join('');
-      if (sections.some((s) => s.id === previous)) select.value = previous;
+      select.value = sections.some((s) => s.id === previous)
+        ? previous
+        : sections.some((s) => s.id === 'default') ? 'default' : sections[0]?.id || '';
     }
   }
   refreshSectionOptions();
@@ -76,7 +95,7 @@ export function initOrderUI({ client, getAvailable, onPlaced }) {
   /* ---------- charges preview ---------- */
   function currentDraft() {
     if (o.seg === 'delivery') {
-      return { segment: 'delivery', exchange: 'NSE', side: 'BUY', price: num('#d-price'), qty: num('#d-qty') };
+      return { segment: 'delivery', exchange: 'NSE', side: o.d.side, price: num('#d-price'), qty: num('#d-qty') };
     }
     return {
       segment: 'intraday', exchange: INDEX_META[o.i.index].exchange, side: o.i.side,
@@ -128,8 +147,14 @@ export function initOrderUI({ client, getAvailable, onPlaced }) {
   function refreshDeliveryLevels() {
     const entryPrice = num('#d-price');
     if (!Number.isFinite(entryPrice) || entryPrice <= 0) return;
-    if (autoDeliveryTarget) $('#d-target').value = round2(entryPrice + 100).toFixed(2);
-    if (autoDeliveryStop) $('#d-sl').value = round2(Math.max(0.05, entryPrice - 80)).toFixed(2);
+    if (autoDeliveryTarget) $('#d-target').value = round2(o.d.side === 'SELL' ? entryPrice - 100 : entryPrice + 100).toFixed(2);
+    if (autoDeliveryStop) $('#d-sl').value = round2(o.d.side === 'SELL' ? entryPrice + 50 : Math.max(0.05, entryPrice - 50)).toFixed(2);
+  }
+
+  function updateDeliveryLabels() {
+    const sell = o.d.side === 'SELL';
+    $('#d-price-label').textContent = sell ? 'Sell price' : 'Buy price';
+    $('#d-date-label').textContent = sell ? 'Sell date' : 'Buy date';
   }
 
   /* ---------- segment switching ---------- */
@@ -139,6 +164,7 @@ export function initOrderUI({ client, getAvailable, onPlaced }) {
     $('#f-delivery').classList.toggle('hidden', seg !== 'delivery');
     $('#f-intraday').classList.toggle('hidden', seg !== 'intraday');
     err.textContent = '';
+    updateDeliveryLabels();
     updateSubmitButton();
     syncModalKeys();
     refreshPrices();
@@ -146,9 +172,11 @@ export function initOrderUI({ client, getAvailable, onPlaced }) {
 
   function updateSubmitButton() {
     const btn = $('#order-submit');
-    const sell = o.seg === 'intraday' && o.i.side === 'SELL';
+    const sell = o.seg === 'delivery' ? o.d.side === 'SELL' : o.i.side === 'SELL';
     btn.classList.toggle('sell', sell);
-    btn.textContent = o.seg === 'delivery' ? 'Buy (Delivery)' : sell ? 'Sell (Short)' : 'Buy (Long)';
+    btn.textContent = o.seg === 'delivery'
+      ? (sell ? 'Sell (Delivery)' : 'Buy (Delivery)')
+      : (sell ? 'Sell (Short)' : 'Buy (Long)');
   }
 
   $('#o-seg').addEventListener('click', (e) => {
@@ -178,6 +206,18 @@ export function initOrderUI({ client, getAvailable, onPlaced }) {
   }, 350);
 
   $('#d-symbol').addEventListener('input', resolveDelivery);
+  $('#d-side').addEventListener('click', (e) => {
+    const b = e.target.closest('[data-side]');
+    if (!b) return;
+    o.d.side = b.dataset.side;
+    setActive($('#d-side'), 'side', o.d.side);
+    updateDeliveryLabels();
+    autoDeliveryTarget = true;
+    autoDeliveryStop = true;
+    refreshDeliveryLevels();
+    renderPreview();
+    updateSubmitButton();
+  });
   $('#d-key').addEventListener('input', (e) => {
     const k = e.target.value.trim();
     o.d.inst = k ? { key: k, symbol: k.includes('|') ? k.split('|')[1] : k } : null;
@@ -197,7 +237,14 @@ export function initOrderUI({ client, getAvailable, onPlaced }) {
     refreshDeliveryLevels();
     renderPreview();
   });
-  $('#d-qty').addEventListener('input', renderPreview);
+  $('#d-qty').addEventListener('input', () => {
+    const qty = num('#d-qty');
+    if (Number.isInteger(qty) && qty >= 1) saveDeliveryValue(DELIVERY_QTY_KEY, qty);
+    renderPreview();
+  });
+  $('#d-section').addEventListener('change', () => {
+    saveDeliveryValue(DELIVERY_SECTION_KEY, $('#d-section').value);
+  });
   $('#d-target').addEventListener('input', () => { autoDeliveryTarget = false; });
   $('#d-sl').addEventListener('input', () => { autoDeliveryStop = false; });
 
@@ -340,9 +387,10 @@ export function initOrderUI({ client, getAvailable, onPlaced }) {
     autoIntradayStop = true;
     autoDeliveryTarget = true;
     autoDeliveryStop = true;
-    o.d = { otype: 'MARKET', inst: null };
+    o.d = { otype: 'MARKET', side: 'BUY', inst: null };
     o.i = { ...o.i, otype: 'MARKET', side: 'BUY', opt: 'CE', inst: null };
     setActive($('#d-otype'), 'otype', 'MARKET');
+    setActive($('#d-side'), 'side', 'BUY');
     setActive($('#i-otype'), 'otype', 'MARKET');
     setActive($('#i-opt'), 'opt', 'CE');
     setActive($('#i-side'), 'side', 'BUY');
@@ -350,7 +398,12 @@ export function initOrderUI({ client, getAvailable, onPlaced }) {
     $('#d-price').readOnly = true;
     $('#i-price').readOnly = true;
     $('#d-date').value = todayISO();
-    $('#d-qty').value = 1;
+    refreshSectionOptions();
+    const savedSection = readSavedDeliveryValue(DELIVERY_SECTION_KEY, 'default');
+    const sectionExists = Array.from($('#d-section').options).some((option) => option.value === savedSection);
+    $('#d-section').value = sectionExists ? savedSection : 'default';
+    const savedQty = Number(readSavedDeliveryValue(DELIVERY_QTY_KEY, '1'));
+    $('#d-qty').value = Number.isInteger(savedQty) && savedQty >= 1 ? savedQty : 1;
     $('#i-datetime').value = toLocalInput();
     $('#i-lots').value = 1;
     $('#i-lotsize').value = lotSizeFor(o.i.index);
@@ -400,12 +453,14 @@ export function initOrderUI({ client, getAvailable, onPlaced }) {
       const date = $('#d-date').value;
       if (!sym && !key) throw new Error('Enter a stock symbol.');
       if (!key) throw new Error('Could not resolve that symbol to an instrument key.');
-      if (!(price > 0)) throw new Error(o.d.otype === 'MARKET' ? 'Waiting for a live price. Try again in a moment, or switch to a limit price.' : 'Enter a valid buy price.');
+      if (!(price > 0)) throw new Error(o.d.otype === 'MARKET' ? 'Waiting for a live price. Try again in a moment, or switch to a limit price.' : `Enter a valid ${o.d.side === 'SELL' ? 'sell' : 'buy'} price.`);
       if (!(qty >= 1) || !Number.isInteger(qty)) throw new Error('Quantity must be a whole number ≥ 1.');
-      if (!date) throw new Error('Pick a buy date.');
+      if (!date) throw new Error(`Pick a ${o.d.side === 'SELL' ? 'sell' : 'buy'} date.`);
+      saveDeliveryValue(DELIVERY_SECTION_KEY, $('#d-section').value || 'default');
+      saveDeliveryValue(DELIVERY_QTY_KEY, qty);
       return {
         id: uid(), segment: 'delivery', symbol: (o.d.inst?.symbol || sym).toUpperCase(), instrumentKey: key,
-        exchange: 'NSE', side: 'BUY', qty, entryPrice: round2(price), orderType: o.d.otype,
+        exchange: 'NSE', side: o.d.side, qty, entryPrice: round2(price), orderType: o.d.otype,
         entryTime: entryTimeFromDate(date), target: optNum('#d-target'), sl: optNum('#d-sl'),
         status: 'OPEN', sectionId: $('#d-section').value || 'default', createdAt: Date.now(),
       };
@@ -431,7 +486,7 @@ export function initOrderUI({ client, getAvailable, onPlaced }) {
       qty, entryPrice: round2(price), orderType: o.i.otype,
       entryTime: when ? new Date(when).toISOString() : new Date().toISOString(),
       target: optNum('#i-target'), sl: optNum('#i-sl'), status: 'OPEN',
-      sectionId: $('#i-section').value || 'default', createdAt: Date.now(),
+      createdAt: Date.now(),
     };
   }
 

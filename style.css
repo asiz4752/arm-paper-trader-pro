@@ -139,6 +139,10 @@ table.grid { width: 100%; border-collapse: collapse; min-width: 900px; }
 .grid th:first-child, .grid td:first-child { text-align: left; }
 .grid th.act, .grid td.act { text-align: right; }
 .grid tbody tr:hover { background: rgba(255, 255, 255, .02); }
+.grid tbody tr.delivery-highlight-positive,
+.grid tbody tr.delivery-highlight-positive td { background: rgba(0, 192, 135, .16); }
+.grid tbody tr.delivery-highlight-negative,
+.grid tbody tr.delivery-highlight-negative td { background: rgba(255, 93, 93, .16); }
 .grid tfoot td { font-weight: 600; background: var(--bg-2); border-bottom: 0; }
 .grid tbody .month-header td { font-weight: 700; background: var(--bg-2); border-top: 1px solid var(--line); }
 .grid tbody .section-header td { background: color-mix(in srgb, var(--section-color) 12%, var(--card)); border-top: 1px solid var(--line); border-bottom: 1px solid var(--line); }

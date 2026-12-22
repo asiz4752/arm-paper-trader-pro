@@ -85,6 +85,20 @@ export const grossPnl = (trade, price) => {
   return r2(diff * trade.qty);
 };
 
+export const directionalPriceChange = (trade, price) => {
+  const p = Number(price);
+  if (!Number.isFinite(p)) return 0;
+  return r2(trade.side === 'SELL' ? trade.entryPrice - p : p - trade.entryPrice);
+};
+
+export const deliveryPriceHighlight = (trade, price) => {
+  if (trade.segment !== 'delivery') return null;
+  const change = directionalPriceChange(trade, price);
+  if (change <= -50) return 'negative';
+  if (change >= 100) return 'positive';
+  return null;
+};
+
 export const intradayReferenceLevels = (trade) => {
   const targetOffset = trade.side === 'SELL' ? -32 : 32;
   const stopOffset = trade.side === 'SELL' ? 22 : -22;

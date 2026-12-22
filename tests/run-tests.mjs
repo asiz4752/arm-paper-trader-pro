@@ -1,6 +1,6 @@
 // Run with:  node tests/run-tests.mjs   (or: npm test)
 import assert from 'node:assert/strict';
-import { legCharges, tradePnl, grossPnl, marginRequired, previewCharges, intradayReferenceLevels } from '../js/brokerage-calc.js';
+import { legCharges, tradePnl, grossPnl, directionalPriceChange, deliveryPriceHighlight, marginRequired, previewCharges, intradayReferenceLevels } from '../js/brokerage-calc.js';
 import { Simulator, simExpiries, simStrikes, blackScholes } from '../js/simulator.js';
 import { CloudDB, parseFirebaseSnippet, isFirebaseConfigured } from '../js/firebase-config.js';
 import { UpstoxClient, LiveFeed } from '../js/upstox-api.js';
@@ -65,6 +65,8 @@ await test('short option P&L sign', () => {
   const t = { segment: 'intraday', side: 'SELL', entryPrice: 100, qty: 65, exchange: 'NSE', status: 'OPEN' };
   assert.equal(grossPnl(t, 80), 1300);
   assert.equal(grossPnl(t, 120), -1300);
+  assert.equal(directionalPriceChange(t, 80), 20);
+  assert.equal(directionalPriceChange(t, 120), -20);
   const p = tradePnl(t, 80);
   assert.ok(p.charges.entry.stt > 0 && p.charges.exit.stt === 0);
 });
@@ -77,6 +79,23 @@ await test('intraday target and stop levels are entry-relative and side-aware', 
 await test('closed trade ignores the live price', () => {
   const t = { segment: 'delivery', side: 'BUY', entryPrice: 100, qty: 10, status: 'CLOSED', exitPrice: 110 };
   assert.equal(tradePnl(t, 9999).gross, 100);
+});
+
+await test('delivery sell P&L and price change are direction-aware', () => {
+  const t = { segment: 'delivery', side: 'SELL', entryPrice: 1074.90, qty: 20, exchange: 'NSE', status: 'OPEN' };
+  assert.equal(directionalPriceChange(t, 1072.70), 2.20);
+  assert.equal(grossPnl(t, 1072.70), 44);
+});
+
+await test('delivery rows highlight at directional thresholds', () => {
+  const buy = { segment: 'delivery', side: 'BUY', entryPrice: 1000 };
+  const sell = { segment: 'delivery', side: 'SELL', entryPrice: 1000 };
+  assert.equal(deliveryPriceHighlight(buy, 950), 'negative');
+  assert.equal(deliveryPriceHighlight(buy, 1100), 'positive');
+  assert.equal(deliveryPriceHighlight(sell, 1050), 'negative');
+  assert.equal(deliveryPriceHighlight(sell, 900), 'positive');
+  assert.equal(deliveryPriceHighlight(buy, 999), null);
+  assert.equal(deliveryPriceHighlight({ segment: 'intraday', side: 'BUY', entryPrice: 1000 }, 1100), null);
 });
 
 await test('margin requirement', () => {

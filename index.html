@@ -78,7 +78,6 @@
         <button class="subtab" data-sub="closed">Closed Trades <span class="count" data-count="intraday-closed">0</span></button>
       </div>
       <div class="btn-row">
-        <button type="button" class="btn ghost small" data-manage-sections>Manage sections</button>
         <button class="btn ghost small" data-export="intraday">Export CSV</button>
       </div>
     </div>
@@ -155,6 +154,14 @@
         <div class="ltp-box"><span>Live price (LTP)</span><b id="d-ltp">–</b></div>
 
         <div class="field">
+          <span>Position</span>
+          <div class="toggle" id="d-side">
+            <button type="button" class="active buy" data-side="BUY">BUY (Long)</button>
+            <button type="button" class="sell" data-side="SELL">SELL (Short)</button>
+          </div>
+        </div>
+
+        <div class="field">
           <span>Order type</span>
           <div class="toggle" id="d-otype">
             <button type="button" class="active" data-otype="MARKET">Market</button>
@@ -163,11 +170,11 @@
         </div>
 
         <div class="row">
-          <label class="field"><span>Buy price</span><input id="d-price" type="number" step="0.05" min="0" readonly /></label>
+          <label class="field"><span id="d-price-label">Buy price</span><input id="d-price" type="number" step="0.05" min="0" readonly /></label>
           <label class="field"><span>Quantity (shares)</span><input id="d-qty" type="number" min="1" step="1" value="1" /></label>
         </div>
         <div class="row">
-          <label class="field"><span>Buy date</span><input id="d-date" type="date" /></label>
+          <label class="field"><span id="d-date-label">Buy date</span><input id="d-date" type="date" /></label>
           <label class="field"><span>Instrument key <em>(auto, editable)</em></span><input id="d-key" placeholder="auto" /></label>
         </div>
         <div class="row">
@@ -178,10 +185,6 @@
 
       <!-- ---- INTRADAY ---- -->
       <div id="f-intraday">
-        <label class="field">
-          <span>Section</span>
-          <select id="i-section"></select>
-        </label>
         <div class="field">
           <span>Index</span>
           <div class="chips" id="i-index">
@@ -270,7 +273,14 @@
         <label class="field"><span>Target</span><input id="e-target" type="number" step="0.05" min="0" /></label>
         <label class="field"><span>Stop-loss</span><input id="e-sl" type="number" step="0.05" min="0" /></label>
       </div>
-      <label class="field"><span>Section</span><select id="e-section"></select></label>
+      <div class="field" id="e-side-wrap">
+        <span>Position</span>
+        <div class="toggle" id="e-side">
+          <button type="button" class="buy" data-side="BUY">BUY (Long)</button>
+          <button type="button" class="sell" data-side="SELL">SELL (Short)</button>
+        </div>
+      </div>
+      <label class="field" id="e-section-wrap"><span>Section</span><select id="e-section"></select></label>
       <div class="row">
         <label class="field"><span>Entry date &amp; time</span><input id="e-time" type="datetime-local" /></label>
         <label class="field" id="e-exit-wrap"><span>Exit price</span><input id="e-exit" type="number" step="0.05" min="0" /></label>

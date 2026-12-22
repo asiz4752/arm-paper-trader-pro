@@ -5,7 +5,7 @@ import { $, $$, esc, fmtINR, fmtNum, fmtSignedINR, fmtDate, fmtDateTime, pnlClas
 import { TICKER_ITEMS, INDEX_META } from './constants.js';
 import { store, on, emit, setSetting, setPrices, setQuotes, upsertTrade, removeTrade, connectCloud, uploadAllToFirebase, downloadAllFromFirebase, saveSnapshot, cloud } from './store.js';
 import { Simulator, UpstoxClient, LiveFeed } from './upstox-api.js';
-import { tradePnl, marginRequired } from './brokerage-calc.js';
+import { tradePnl, marginRequired, directionalPriceChange, deliveryPriceHighlight } from './brokerage-calc.js';
 import { initModals, openModal, closeModal, toast, beep } from './ui.js';
 import { initSettingsUI } from './settings-ui.js';
 import { initOrderUI, modalKeys } from './order-ui.js';
@@ -32,6 +32,32 @@ const view = {
   monthExpanded: { intraday: new Map(), delivery: new Map() },
   sectionExpanded: { intraday: new Map(), delivery: new Map() },
 };
+
+const DELIVERY_SECTION_FOLD_KEY = 'ptp.delivery.sectionFold.v1';
+
+function readDeliverySectionFold() {
+  try {
+    const saved = JSON.parse(localStorage.getItem(DELIVERY_SECTION_FOLD_KEY) || '{}');
+    if (!saved || typeof saved !== 'object' || Array.isArray(saved)) return {};
+    return saved;
+  } catch {
+    return {};
+  }
+}
+
+function isDeliverySectionExpanded(sectionId) {
+  return readDeliverySectionFold()[sectionId] === true;
+}
+
+function saveDeliverySectionFold(sectionId, expanded) {
+  const folds = readDeliverySectionFold();
+  if (expanded) folds[sectionId] = true;
+  else delete folds[sectionId];
+  try {
+    localStorage.setItem(DELIVERY_SECTION_FOLD_KEY, JSON.stringify(folds));
+  } catch {}
+  view.sectionExpanded.delivery.set(sectionId, expanded);
+}
 
 /* =====================================================================
  * Derived values
@@ -65,8 +91,13 @@ function migrateTradeSections() {
     setSetting('prefs.tradeSections', normalizedSections);
   }
   for (const trade of store.trades) {
-    if (!trade.sectionId || !validIds.has(trade.sectionId)) {
-      trade.sectionId = 'default';
+    if (trade.segment === 'delivery') {
+      if (!trade.sectionId || !validIds.has(trade.sectionId)) {
+        trade.sectionId = 'default';
+        changed = true;
+      }
+    } else if (trade.segment === 'intraday' && trade.sectionId) {
+      delete trade.sectionId;
       changed = true;
     }
   }
@@ -199,7 +230,7 @@ function symbolCell(t, journal) {
       <span class="badge ${t.optType.toLowerCase()}">${t.optType}</span><span class="badge ${t.side.toLowerCase()}">${t.side}</span>
       <span class="sym-sub">${esc(t.symbol)}${journal ? ' · Intraday' : ''}${t.status === 'CLOSED' && t.exitReason ? ` <span class="badge reason ${esc(t.exitReason)}">${esc(t.exitReason)}</span>` : ''}</span>`;
   }
-  return `<span class="sym">${esc(t.symbol)}</span><span class="badge buy">BUY</span>
+  return `<span class="sym">${esc(t.symbol)}</span><span class="badge ${t.side === 'SELL' ? 'sell' : 'buy'}">${esc(t.side || 'BUY')}</span>
     <span class="sym-sub">${journal ? 'Delivery · ' : ''}${esc(t.instrumentKey)}${t.status === 'CLOSED' && t.exitReason ? ` <span class="badge reason ${esc(t.exitReason)}">${esc(t.exitReason)}</span>` : ''}</span>`;
 }
 
@@ -212,19 +243,21 @@ function rowHtml(t, journal = false, includeHoldingDays = false, includePriceCha
   const hasMark = closed || store.prices.has(t.instrumentKey);
   const lots = t.lots ? `<span class="sym-sub">${t.lots} lot${t.lots > 1 ? 's' : ''} × ${t.lotSize || '?'}</span>` : '';
   const exitSub = closed ? `<span class="sym-sub">${fmtDateTime(t.exitTime)}</span>` : '';
-  return `<tr data-id="${t.id}" data-section-trade="${esc(t.sectionId || 'default')}"${monthKey === null ? '' : ` data-month-trade="${esc(monthKey)}"${hidden ? ' hidden' : ''}`}>
+  const highlight = hasMark ? deliveryPriceHighlight(t, p.mark) : null;
+  const highlightClass = highlight ? ` delivery-highlight-${highlight}` : '';
+  return `<tr class="${highlightClass.trim()}" data-id="${t.id}" data-section-trade="${esc(t.sectionId || 'default')}"${monthKey === null ? '' : ` data-month-trade="${esc(monthKey)}"${hidden ? ' hidden' : ''}`}>
     <td>${symbolCell(t, journal)}</td>
     <td class="num">${when}</td>
     <td class="num">${fmtNum(t.qty, 0)}${lots}</td>
     <td class="num"><span class="editable" data-edit="entry" title="Double-click to edit">${fmtNum(t.entryPrice)}</span></td>
     <td class="num" data-f="ltp">${hasMark ? fmtNum(p.mark) : '–'}${exitSub}</td>
-    ${includePriceChange ? `<td class="num ${pnlClass(p.mark - t.entryPrice)}" data-f="price-change">${hasMark ? fmtSignedNum(p.mark - t.entryPrice) : '–'}</td>` : ''}
+    ${includePriceChange ? `<td class="num ${pnlClass(directionalPriceChange(t, p.mark))}" data-f="price-change">${hasMark ? fmtSignedNum(directionalPriceChange(t, p.mark)) : '–'}</td>` : ''}
     <td class="num ${pnlClass(p.gross)}" data-f="gross">${fmtSignedINR(p.gross)}</td>
     <td class="num"><span class="charges" data-f="charges" title="${esc(chargesTitle(p.charges))}">${fmtINR(p.charges.total.total)}</span></td>
     <td class="num ${cls}" data-f="net"><b>${fmtSignedINR(p.net)}</b></td>
     ${includeHoldingDays ? `<td class="num" data-f="held-days">${heldDays ?? '–'}</td>` : ''}
     <td class="act"><span class="act-group">
-      ${closed ? '' : '<button class="act-btn exit" data-act="exit">Exit</button>'}
+      ${closed ? '' : `<button class="act-btn exit" data-act="exit">${t.segment === 'delivery' ? 'Sell' : 'Exit'}</button>`}
       <button class="act-btn" data-act="edit">Edit</button>
       <button class="act-btn del" data-act="del">Delete</button>
     </span></td>
@@ -306,7 +339,13 @@ function renderSegmentTable(seg) {
   const cellsBeforeGross = 5 + Number(includePriceChange);
   let bodyRows = '';
   if (list.length) {
-    if (seg === 'delivery' && closed) {
+    if (seg === 'intraday' && closed) {
+      bodyRows = renderClosedByMonth(seg, list);
+    } else if (seg === 'intraday') {
+      bodyRows = list.map((trade) =>
+        rowHtml(trade, false, includeHoldingDays, includePriceChange),
+      ).join('');
+    } else if (seg === 'delivery' && closed) {
       bodyRows = renderClosedByMonth(seg, list);
     } else {
     const grouped = new Map();
@@ -330,7 +369,9 @@ function renderSegmentTable(seg) {
         return sum;
       }, { gross: 0, charges: 0, net: 0 });
       const sectionStates = view.sectionExpanded[seg];
-      const expanded = sectionStates.has(sectionId) ? sectionStates.get(sectionId) : true;
+      const expanded = seg === 'delivery'
+        ? (sectionStates.has(sectionId) ? sectionStates.get(sectionId) : isDeliverySectionExpanded(sectionId))
+        : (sectionStates.has(sectionId) ? sectionStates.get(sectionId) : true);
       const holdingCount = trades.length;
       let holdingSummary = `${holdingCount} trade${holdingCount === 1 ? '' : 's'}`;
       if (!closed) {
@@ -476,7 +517,9 @@ function applySectionFold(seg) {
   for (const header of $$('tbody tr.section-header', table)) {
     const sectionId = header.dataset.sectionId;
     const states = view.sectionExpanded[seg];
-    const expanded = states.has(sectionId) ? states.get(sectionId) : true;
+    const expanded = seg === 'delivery'
+      ? (states.has(sectionId) ? states.get(sectionId) : isDeliverySectionExpanded(sectionId))
+      : (states.has(sectionId) ? states.get(sectionId) : true);
     const toggle = header.querySelector('[data-section-toggle]');
     if (toggle) {
       toggle.setAttribute('aria-expanded', String(expanded));
@@ -510,9 +553,14 @@ function updateLiveCells() {
       else delete ltpEl.dataset.v;
       const priceChange = tr.querySelector('[data-f="price-change"]');
       if (priceChange) {
-        const change = p.mark - t.entryPrice;
+        const change = directionalPriceChange(t, p.mark);
         priceChange.textContent = hasMark ? fmtSignedNum(change) : '–';
         priceChange.className = 'num ' + (hasMark ? pnlClass(change) : '');
+      }
+      tr.classList.remove('delivery-highlight-negative', 'delivery-highlight-positive');
+      if (seg === 'delivery' && hasMark) {
+        const highlight = deliveryPriceHighlight(t, p.mark);
+        if (highlight) tr.classList.add(`delivery-highlight-${highlight}`);
       }
       const gross = tr.querySelector('[data-f="gross"]');
       gross.textContent = fmtSignedINR(p.gross);
@@ -559,7 +607,7 @@ function refreshSectionUI() {
         ? '<span class="section-default">Default</span>'
         : '<button type="button" class="act-btn del" data-section-delete="${esc(section.id)}">Delete</button>'}
     </div>`).join('');
-  for (const select of ['#d-section', '#i-section', '#e-section']) {
+  for (const select of ['#d-section', '#e-section']) {
     const el = $(select);
     if (!el) continue;
     const previous = el.value;
@@ -644,7 +692,8 @@ async function exitTrade(t, price, reason = 'MANUAL') {
 async function manualExit(t) {
   const has = store.prices.has(t.instrumentKey);
   const price = livePrice(t);
-  const msg = `Square off ${t.symbol} × ${t.qty} at ${fmtNum(price)}?` + (has ? '' : '\n\nNo live price received yet – the entry price will be used.');
+  const action = t.segment === 'delivery' ? 'Sell' : 'Square off';
+  const msg = `${action} ${t.symbol} × ${t.qty} at ${fmtNum(price)}?` + (has ? '' : '\n\nNo live price received yet – the entry price will be used.');
   if (!confirm(msg)) return;
   const { p } = await exitTrade(t, price, 'MANUAL');
   toast(p.net >= 0 ? 'success' : 'warn', 'Position closed', `${t.symbol}: net ${fmtSignedINR(p.net)}`);
@@ -654,9 +703,17 @@ function openEdit(t) {
   const m = $('#edit-modal');
   m.dataset.id = t.id;
   $('#edit-title').textContent = `Edit ${t.symbol}`;
-  $('#e-section').innerHTML = tradeSections().map((section) =>
-    `<option value="${esc(section.id)}">${esc(section.name)}</option>`).join('');
-  $('#e-section').value = t.sectionId || 'default';
+  $('#e-side-wrap').classList.toggle('hidden', t.segment !== 'delivery');
+  if (t.segment === 'delivery') {
+    $$('button', $('#e-side')).forEach((button) =>
+      button.classList.toggle('active', button.dataset.side === (t.side || 'BUY')));
+  }
+  $('#e-section-wrap').classList.toggle('hidden', t.segment !== 'delivery');
+  if (t.segment === 'delivery') {
+    $('#e-section').innerHTML = tradeSections().map((section) =>
+      `<option value="${esc(section.id)}">${esc(section.name)}</option>`).join('');
+    $('#e-section').value = t.sectionId || 'default';
+  }
   $('#e-entry').value = t.entryPrice;
   $('#e-qty').value = t.qty;
   $('#e-target').value = t.target ?? '';
@@ -668,6 +725,13 @@ function openEdit(t) {
   openModal(m);
 }
 
+$('#e-side').addEventListener('click', (e) => {
+  const button = e.target.closest('[data-side]');
+  if (!button) return;
+  $$('button', $('#e-side')).forEach((item) =>
+    item.classList.toggle('active', item.dataset.side === button.dataset.side));
+});
+
 $('#edit-form').addEventListener('submit', async (e) => {
   e.preventDefault();
   const t = store.trades.find((x) => x.id === $('#edit-modal').dataset.id);
@@ -677,8 +741,12 @@ $('#edit-form').addEventListener('submit', async (e) => {
   if (!(entry > 0) || !(qty >= 1)) return toast('error', 'Invalid values', 'Entry price and quantity must be positive.');
   const upd = {
     ...t, entryPrice: round2(entry), qty: Math.round(qty), target: n('#e-target') || null, sl: n('#e-sl') || null,
-    notes: $('#e-notes').value.trim(), sectionId: $('#e-section').value || 'default',
+    notes: $('#e-notes').value.trim(),
   };
+  if (t.segment === 'delivery') {
+    upd.sectionId = $('#e-section').value || 'default';
+    upd.side = $('#e-side').querySelector('button.active')?.dataset.side || t.side || 'BUY';
+  }
   if ($('#e-time').value) upd.entryTime = new Date($('#e-time').value).toISOString();
   if (t.status === 'CLOSED' && n('#e-exit') > 0) upd.exitPrice = round2(n('#e-exit'));
   if (upd.lots && upd.lotSize) upd.lots = Math.max(1, Math.round(upd.qty / upd.lotSize));
@@ -883,6 +951,7 @@ document.addEventListener('click', (e) => {
     const sectionId = sectionToggle.dataset.sectionKey;
     const expanded = sectionToggle.getAttribute('aria-expanded') !== 'true';
     view.sectionExpanded[segment].set(sectionId, expanded);
+    if (segment === 'delivery') saveDeliverySectionFold(sectionId, expanded);
     sectionToggle.setAttribute('aria-expanded', String(expanded));
     sectionToggle.querySelector('.section-chevron').textContent = expanded ? '▾' : '▸';
     $$('tbody tr[data-section-trade]', table).forEach((row) => {
