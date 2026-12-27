@@ -68,6 +68,7 @@
     <button class="tab active" data-tab="intraday" role="tab">Intraday <small>Index Options</small></button>
     <button class="tab" data-tab="delivery" role="tab">Delivery <small>Equity</small></button>
     <button class="tab" data-tab="analytics" role="tab">Journal &amp; Analytics</button>
+    <button class="tab" data-tab="optionchain" role="tab">Option Chain</button>
   </nav>
 
   <!-- ============ INTRADAY ============ -->
@@ -115,6 +116,75 @@
       <canvas id="an-chart" height="220"></canvas>
     </div>
     <div class="table-wrap"><table class="grid" id="table-journal"></table></div>
+  </section>
+
+  <!-- ============ OPTION CHAIN ============ -->
+  <section class="panel hidden" id="panel-optionchain">
+    <div class="oc-shell">
+      <div class="oc-toolbar">
+        <div class="oc-controls">
+          <label class="oc-field"><span>Underlying</span><select id="oc-index">
+            <option value="NIFTY">NIFTY 50</option>
+            <option value="BANKNIFTY">BANK NIFTY</option>
+            <option value="SENSEX">SENSEX</option>
+          </select></label>
+          <label class="oc-field"><span>Expiry</span><select id="oc-expiry"></select></label>
+          <label class="oc-field"><span>Spot</span><input id="oc-spot" type="number" step="0.05" placeholder="Live spot" /></label>
+        </div>
+        <div class="oc-actions">
+          <button type="button" class="btn ghost small" id="oc-refresh">Refresh live chain</button>
+          <label class="btn ghost small oc-upload">Upload CSV / JSON<input id="oc-upload" type="file" accept=".csv,.json,text/csv,application/json" /></label>
+        </div>
+      </div>
+      <div class="oc-status" id="oc-status" data-state="info">Checking data source…</div>
+
+      <div id="oc-results">
+        <div class="oc-summary-grid">
+          <article class="oc-card oc-bias-card">
+            <span class="oc-label">Overall trend bias</span>
+            <div class="oc-bias-row"><b id="oc-bias">Sideways</b><span class="oc-confidence" id="oc-confidence">Confidence 0%</span></div>
+          </article>
+          <article class="oc-card"><span class="oc-label">Support</span><b class="oc-level" id="oc-support">-</b><small id="oc-support-detail">Highest put OI below spot</small></article>
+          <article class="oc-card"><span class="oc-label">Resistance</span><b class="oc-level" id="oc-resistance">-</b><small id="oc-resistance-detail">Highest call OI above spot</small></article>
+          <article class="oc-card"><span class="oc-label">Max pain</span><b class="oc-level" id="oc-maxpain">-</b><small>Likely expiry pin level</small></article>
+        </div>
+
+        <article class="oc-suggestion" id="oc-suggestion">
+          <div>
+            <span class="oc-label">Directional option-buying idea</span>
+            <h3 id="oc-idea">No clear directional trade</h3>
+            <p id="oc-entry"></p>
+          </div>
+          <div class="oc-risk">
+            <span><small>Stop / invalidation</small><b id="oc-stop">-</b></span>
+            <span><small>Target zone</small><b id="oc-target">-</b></span>
+          </div>
+          <p class="oc-disclaimer">Options buying carries high risk and rapid losses. This is educational analysis, not financial advice.</p>
+        </article>
+
+        <div class="oc-checklist">
+          <label class="oc-check"><input type="checkbox" id="oc-check-structure" /><span><b>Structure</b><small id="oc-structure-text">Awaiting chain data</small></span></label>
+          <label class="oc-check"><input type="checkbox" id="oc-check-shift" /><span><b>Shift</b><small id="oc-shift-text">Compare intraday OI changes</small></span></label>
+          <label class="oc-check"><input type="checkbox" id="oc-check-confirm" /><span><b>Confirmation</b><small>VWAP / EMA / breakout aligned</small></span></label>
+          <label class="oc-check"><input type="checkbox" id="oc-check-time" /><span><b>Time risk</b><small>Post-lunch expiry gamma spikes / reversals</small></span></label>
+        </div>
+
+        <div class="oc-grid">
+          <article class="oc-card oc-wide">
+            <div class="oc-card-head"><span class="oc-label">Momentum &amp; positioning</span><span class="oc-pills"><b id="oc-pcr">PCR -</b><b id="oc-iv">ATM IV -</b></span></div>
+            <div id="oc-insights" class="oc-insights"></div>
+          </article>
+          <article class="oc-card">
+            <span class="oc-label">Premium &amp; volatility</span>
+            <div id="oc-volatility" class="oc-volatility"><p>Awaiting chain data.</p></div>
+          </article>
+        </div>
+
+        <div class="table-wrap oc-table-wrap">
+          <table class="grid oc-table" id="oc-table"></table>
+        </div>
+      </div>
+    </div>
   </section>
 
   <footer class="foot">

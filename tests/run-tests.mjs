@@ -6,6 +6,7 @@ import { CloudDB, parseFirebaseSnippet, isFirebaseConfigured } from '../js/fireb
 import { UpstoxClient, LiveFeed } from '../js/upstox-api.js';
 import { DEFAULT_SETTINGS, TICKER_ITEMS } from '../js/constants.js';
 import { shortExpiry, fmtINR, fmtSignedINR, round2, calendarDaysBetween } from '../js/utils.js';
+import { analyzeOptionChain, generateSyntheticChain, getUpstoxSpot, normalizeUpstoxChain, parseOptionChainText } from '../js/option-chain.js';
 
 let passed = 0;
 const test = async (name, fn) => {
@@ -430,6 +431,68 @@ await test('cloud settings migration keeps legacy Upstox credentials local', asy
   }
 });
 
+await test('option-chain CSV parsing and support resistance analysis', () => {
+  const text = 'Strike,Call OI,Put OI,CE OI Change,PE OI Change,CE LTP,PE LTP,CE IV,PE IV\n25800,100000,700000,-10000,50000,250,60,14,15\n25900,180000,900000,-20000,70000,190,90,14,15\n26000,950000,850000,60000,-30000,120,120,14,15\n26100,1300000,300000,80000,-25000,90,180,15,16';
+  const rows = parseOptionChainText(text, 26000);
+  assert.equal(rows.length, 4);
+  const analysis = analyzeOptionChain(rows, 26000, { vwap: 25980, ema: 25970, breakout: 'bullish' });
+  assert.equal(analysis.support, 25900);
+  assert.equal(analysis.resistance, 26100);
+  assert.equal(analysis.bias, 'Bullish');
+  assert.equal(analysis.type, 'CE');
+  assert.equal(analysis.pcr > 1, true);
+});
+
+await test('option-chain parses JSON and identifies max pain', () => {
+  const rows = parseOptionChainText(JSON.stringify([
+    { strike: 25900, callOI: 100, putOI: 1000, callIV: 14, putIV: 16 },
+    { strike: 26000, callOI: 500, putOI: 500, callIV: 14, putIV: 16 },
+    { strike: 26100, callOI: 1000, putOI: 100, callIV: 14, putIV: 16 },
+  ]), 26000);
+  const analysis = analyzeOptionChain(rows, 26000);
+  assert.equal(rows.length, 3);
+  assert.equal(analysis.maxPain, 26000);
+});
+
+await test('option-chain synthetic data supports all indices and index-specific strikes', () => {
+  const nifty = generateSyntheticChain(26012, '2026-12-01', 'NIFTY');
+  const bank = generateSyntheticChain(59050, '2026-12-01', 'BANKNIFTY');
+  const sensex = generateSyntheticChain(85025, '2026-12-01', 'SENSEX');
+  assert.ok(nifty.some((row) => row.strike === 26000));
+  assert.ok(bank.some((row) => row.strike === 59000));
+  assert.ok(sensex.some((row) => row.strike === 85000));
+  assert.ok(nifty.every((row) => (row.strike - 26000) % 50 === 0));
+  assert.ok(bank.every((row) => (row.strike - 59000) % 100 === 0));
+  assert.ok(sensex.every((row) => (row.strike - 85000) % 100 === 0));
+});
+
+await test('option-chain normalizes realistic nested Upstox response', () => {
+  const payload = {
+    status: 'success',
+    data: {
+      underlying_spot_price: 26012.35,
+      option_chain: [{
+        strike_price: 26000,
+        call_options: {
+          market_data: { oi: 125000, oi_day_change: 7500, ltp: 132.5, iv: 13.8 },
+          option_greeks: { iv: 14.1 },
+        },
+        put_options: {
+          market_data: { oi: 180000, oi_day_change: 9000, ltp: 118.2, iv: 14.5 },
+          option_greeks: { iv: 14.7 },
+        },
+      }],
+    },
+  };
+  const rows = normalizeUpstoxChain(payload, 26012);
+  assert.equal(rows.length, 1);
+  assert.equal(rows[0].strike, 26000);
+  assert.equal(rows[0].callOI, 125000);
+  assert.equal(rows[0].callOIChange, 7500);
+  assert.equal(rows[0].callIV, 14.1);
+  assert.equal(getUpstoxSpot(payload), 26012.35);
+});
+
 await test('utils formatting', () => {
   assert.equal(shortExpiry('2026-12-01'), '01DEC26');
   assert.equal(fmtINR(-1234567.5), '-12,34,567.50');
@@ -480,14 +543,19 @@ await test('UpstoxClient (sim mode) lookups', async () => {
   const sim = new Simulator();
   const client = new UpstoxClient(() => settings, sim);
   assert.ok(client.isSim);
-  const ex = await client.expiries('NIFTY');
-  assert.ok(ex.length >= 4);
-  const opt = await client.findOption('NIFTY', ex[0], 26000, 'CE');
-  assert.equal(opt.key, `SIM_OPT|NIFTY|${ex[0]}|26000|CE`);
+  for (const name of ['NIFTY', 'BANKNIFTY', 'SENSEX']) {
+    const ex = await client.expiries(name);
+    assert.ok(ex.length >= 4, `${name} should expose expiry dates`);
+    assert.deepEqual(ex, [...ex].sort(), `${name} expiries should be sorted`);
+  }
+  const niftyExpiry = await client.expiries('NIFTY');
+  const opt = await client.findOption('NIFTY', niftyExpiry[0], 26000, 'CE');
+  assert.equal(opt.key, `SIM_OPT|NIFTY|${niftyExpiry[0]}|26000|CE`);
   assert.deepEqual(await client.resolveEquity('tcs'), { key: 'SIM_EQ|TCS', symbol: 'TCS' });
   assert.deepEqual(await client.resolveEquity('NSE_EQ|INE002A01018'), { key: 'NSE_EQ|INE002A01018', symbol: 'INE002A01018' });
   assert.ok((await client.searchEquity('rel')).some((m) => m.symbol === 'RELIANCE'));
-  assert.ok((await client.strikes('BANKNIFTY', ex[0], 59000)).includes(59000));
+  const bankExpiry = await client.expiries('BANKNIFTY');
+  assert.ok((await client.strikes('BANKNIFTY', bankExpiry[0], 59000)).includes(59000));
 });
 
 await test('LiveFeed does not update dummy prices when live is off', async () => {

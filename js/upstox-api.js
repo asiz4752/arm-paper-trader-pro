@@ -131,6 +131,17 @@ export class UpstoxClient {
     return out;
   }
 
+  /** Live Upstox option-chain data for an underlying and expiry. */
+  async optionChain(instrumentKey, expiry) {
+    if (this.isSim) throw new ApiError('Option chain endpoint is unavailable in simulation mode', 0);
+    const qs = new URLSearchParams({
+      instrument_key: instrumentKey,
+      expiry_date: expiry,
+    });
+    const j = await this._fetch(`${API}/v2/option/chain?${qs.toString()}`);
+    return j.data || j;
+  }
+
   /** Exchange the OAuth auth-code for an access token (needs a proxy in most browsers). */
   async exchangeCode() {
     const { upstox } = this.getSettings();

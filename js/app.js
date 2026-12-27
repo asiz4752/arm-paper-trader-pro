@@ -9,11 +9,12 @@ import { tradePnl, marginRequired, directionalPriceChange, deliveryPriceHighligh
 import { initModals, openModal, closeModal, toast, beep } from './ui.js';
 import { initSettingsUI } from './settings-ui.js';
 import { initOrderUI, modalKeys } from './order-ui.js';
+import { initOptionChainAnalyzer } from './option-chain.js';
 
 const sim = new Simulator();
 const client = new UpstoxClient(() => store.settings, sim);
 
-const MAIN_TABS = ['intraday', 'delivery', 'analytics'];
+const MAIN_TABS = ['intraday', 'delivery', 'analytics', 'optionchain'];
 const LAST_TAB_KEY = 'ptp.lastTab.v1';
 const LEGACY_LAST_TAB_KEY = 'tp.lastTab.v1';
 function readLastTab() {
@@ -1169,6 +1170,14 @@ function snapshotData() {
 
 function boot() {
   initModals();
+  initOptionChainAnalyzer({
+    client,
+    getSpot: (indexName) => {
+      const key = INDEX_META[indexName]?.key;
+      return (key && (store.quotes.get(key)?.ltp || store.prices.get(key)))
+        || sim.ltp(key);
+    },
+  });
   const order = initOrderUI({
     client,
     getAvailable,
