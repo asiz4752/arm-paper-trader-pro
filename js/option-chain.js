@@ -39,25 +39,43 @@ export function normalizeUpstoxChain(payload, spot) {
   };
   const rows = findRows(payload) || [];
   return rows.map((row) => {
-    const c = row.call_options || row.call || {};
-    const p = row.put_options || row.put || {};
-    const cm = c.market_data || c.quote || c;
-    const pm = p.market_data || p.quote || p;
-    const cg = c.option_greeks || c.greeks || {};
-    const pg = p.option_greeks || p.greeks || {};
-    const strike = num(row.strike_price ?? row.strike ?? row.strikePrice);
+    const c = row.call_options || row.call || row.CE || {};
+    const p = row.put_options || row.put || row.PE || {};
+    const cm = c.market_data || c.quote || c.marketData || c;
+    const pm = p.market_data || p.quote || p.marketData || p;
+    const cg = c.option_greeks || c.greeks || c.optionGreeks || {};
+    const pg = p.option_greeks || p.greeks || p.optionGreeks || {};
+    const strike = num(row.strike_price ?? row.strikePrice ?? row.strike);
+    
+    // Upstox API v2 option chain often nests open interest change directly inside market_data or under specific properties
+    const callOI = first(cm, ['oi', 'open_interest', 'OI', 'openInterest', 'totalOI']);
+    const putOI = first(pm, ['oi', 'open_interest', 'OI', 'openInterest', 'totalOI']);
+    
+    let callOIChange = first(cm, ['oi_day_change', 'oi_change', 'change_oi', 'changein_oi', 'change_in_oi', 'OIChange', 'changeInOI', 'oiChange', 'change_in_open_interest', 'net_change_oi']);
+    let putOIChange = first(pm, ['oi_day_change', 'oi_change', 'change_oi', 'changein_oi', 'change_in_oi', 'OIChange', 'changeInOI', 'oiChange', 'change_in_open_interest', 'net_change_oi']);
+
+    // If API returns previous OI and current OI separately, compute the change accurately!
+    if (!callOIChange) {
+      const prevCallOI = first(cm, ['prev_oi', 'previous_oi', 'prevOI']);
+      if (prevCallOI > 0 && callOI > 0) callOIChange = callOI - prevCallOI;
+    }
+    if (!putOIChange) {
+      const prevPutOI = first(pm, ['prev_oi', 'previous_oi', 'prevOI']);
+      if (prevPutOI > 0 && putOI > 0) putOIChange = putOI - prevPutOI;
+    }
+
     return {
       strike,
-      callOI: first(cm, ['oi', 'open_interest', 'OI']),
-      putOI: first(pm, ['oi', 'open_interest', 'OI']),
-      callOIChange: first(cm, ['oi_day_change', 'oi_change', 'change_oi', 'changein_oi', 'change_in_oi', 'OIChange']),
-      putOIChange: first(pm, ['oi_day_change', 'oi_change', 'change_oi', 'changein_oi', 'change_in_oi', 'OIChange']),
-      callLTP: first(cm, ['ltp', 'last_price', 'price']),
-      putLTP: first(pm, ['ltp', 'last_price', 'price']),
-      callIV: first(cg, ['iv', 'implied_volatility'], first(cm, ['iv', 'implied_volatility'])),
-      putIV: first(pg, ['iv', 'implied_volatility'], first(pm, ['iv', 'implied_volatility'])),
-      callVolume: first(cm, ['volume', 'traded_volume']),
-      putVolume: first(pm, ['volume', 'traded_volume']),
+      callOI,
+      putOI,
+      callOIChange,
+      putOIChange,
+      callLTP: first(cm, ['ltp', 'last_price', 'price', 'lastPrice', 'closePrice']),
+      putLTP: first(pm, ['ltp', 'last_price', 'price', 'lastPrice', 'closePrice']),
+      callIV: first(cg, ['iv', 'implied_volatility'], first(cm, ['iv', 'implied_volatility', 'impliedVolatility'])),
+      putIV: first(pg, ['iv', 'implied_volatility'], first(pm, ['iv', 'implied_volatility', 'impliedVolatility'])),
+      callVolume: first(cm, ['volume', 'traded_volume', 'totalTradedVolume']),
+      putVolume: first(pm, ['volume', 'traded_volume', 'totalTradedVolume']),
     };
   }).filter((row) => row.strike > 0);
 }

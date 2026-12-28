@@ -7,5 +7,9 @@
   "scripts": {
     "start": "npx serve .",
     "test": "node tests/run-tests.mjs"
+  },
+  "dependencies": {
+    "express": "^5.3.0",
+    "node-fetch": "^3.3.2"
   }
 }
