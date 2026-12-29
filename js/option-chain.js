@@ -21,12 +21,12 @@ export function classifyBuildup(callOIChange = 0, putOIChange = 0) {
   const callDown = callOIChange < 0;
   const putUp = putOIChange > 0;
   const putDown = putOIChange < 0;
-  if (callUp && putUp) return { key: 'long-buildup', label: 'Long Buildup', side: 'bullish' };
-  if (callDown && putUp) return { key: 'short-buildup', label: 'Short Buildup', side: 'bearish' };
-  if (callUp && putDown) return { key: 'short-covering', label: 'Short Covering', side: 'bullish' };
-  if (callDown && putDown) return { key: 'long-unwinding', label: 'Long Unwinding', side: 'bearish' };
-  if (!callOIChange && !putOIChange) return { key: 'neutral', label: 'OI Stable', side: 'neutral' };
-  return { key: 'mixed', label: 'Partial Shift', side: 'neutral' };
+  if (callUp && putUp) return { key: 'long-buildup', label: 'Long Buildup', side: 'bullish', arrow: '↑', instrument: 'CE', matrix: 'CE ↑ · PE ↑' };
+  if (callDown && putUp) return { key: 'short-buildup', label: 'Short Buildup', side: 'bearish', arrow: '↓', instrument: 'PE', matrix: 'CE ↓ · PE ↑' };
+  if (callUp && putDown) return { key: 'short-covering', label: 'Short Covering', side: 'bullish', arrow: '↑', instrument: 'CE', matrix: 'CE ↑ · PE ↓' };
+  if (callDown && putDown) return { key: 'long-unwinding', label: 'Long Unwinding', side: 'bearish', arrow: '↓', instrument: 'PE', matrix: 'CE ↓ · PE ↓' };
+  if (!callOIChange && !putOIChange) return { key: 'neutral', label: 'OI Stable', side: 'neutral', arrow: '→', instrument: '-', matrix: 'CE flat · PE flat' };
+  return { key: 'mixed', label: 'Partial Shift', side: 'neutral', arrow: '→', instrument: '-', matrix: 'CE/PE mixed' };
 }
 
 export function pcrZone(pcr) {
@@ -299,6 +299,7 @@ export function initOptionChainAnalyzer({ client, getSpot }) {
   let rows = [];
   let source = 'Synthetic';
   let refreshTimer = null;
+  let lastBias = null;
   const indexSelect = $('#oc-index');
   const expirySelect = $('#oc-expiry');
   const spotInput = $('#oc-spot');
@@ -383,6 +384,14 @@ export function initOptionChainAnalyzer({ client, getSpot }) {
     $('#oc-bias').textContent = analysis.bias;
     $('#oc-bias').className = `oc-bias-${analysis.bias.toLowerCase()}`;
     $('#oc-confidence').textContent = `Confidence ${analysis.confidence}%`;
+    if (lastBias !== null && lastBias !== analysis.bias) {
+      const utter = new SpeechSynthesisUtterance(`Trend bias changed to ${analysis.bias}`);
+      utter.lang = 'en-IN';
+      utter.rate = 1.05;
+      utter.volume = 1;
+      try { speechSynthesis.speak(utter); } catch { /* voice not supported */ }
+    }
+    lastBias = analysis.bias;
     $('#oc-support').textContent = analysis.support ? fmtNum(analysis.support, 0) : '-';
     $('#oc-resistance').textContent = analysis.resistance ? fmtNum(analysis.resistance, 0) : '-';
     $('#oc-maxpain').textContent = fmtNum(analysis.maxPain, 0);
@@ -427,7 +436,7 @@ export function initOptionChainAnalyzer({ client, getSpot }) {
         <div class="oc-signal-matrix">${matrix}</div>
         <small>${meaning}</small>
       </div>`;
-    }).join('') + `<div class="oc-legend-note"><b>PCR read:</b> &lt;0.7 calls-heavy / overbought · ~1 balanced · 1.0–1.3 mild bearish hedging · &gt;1.3 puts-heavy / oversold. Row badges read the call/put OI shift; pair with price direction for the full matrix. Strike tags: S1/S2 are the two strongest put-OI supports below spot, R1/R2 the two strongest call-OI resistances above spot.</div>`;
+    }).join('') + `<div class="oc-legend-note"><b>PCR read:</b> &lt;0.7 calls-heavy / overbought · ~1 balanced · 1.0–1.3 mild bearish hedging · &gt;1.3 puts-heavy / oversold. Row badges read the call/put OI shift; pair with price direction for the full matrix. Strike tags: S1/S2 are the two strongest put-OI supports below spot, R1/R2 the two strongest call-OI resistances above spot. CE = call, PE = put.</div>`;
 
     $('#oc-volatility').innerHTML = `
       <p><b>${analysis.atmIV.toFixed(1)}%</b> ATM IV</p>
@@ -477,7 +486,7 @@ export function initOptionChainAnalyzer({ client, getSpot }) {
           <td class="num">${r.putIV ? r.putIV.toFixed(1) + '%' : '-'}</td><td class="num">${fmtNum(r.putLTP, 2)}</td>
           <td class="num oc-oi-cell ${isSupport ? 'oc-support-cell' : ''}"><span class="oc-oi-bar oc-oi-bar-put" style="--w:${putPct}%"></span><span class="oc-oi-val">${fmtNum(r.putOI, 0)}</span></td>
           <td class="num ${r.putOIChange >= 0 ? 'pos' : 'neg'}">${change(r.putOIChange)}</td>
-          <td class="oc-signal-cell"><span class="oc-signal oc-signal-${signal.key}">${signal.label}</span></td>
+          <td class="oc-signal-cell"><span class="oc-signal oc-signal-${signal.key}">${signal.label} ${signal.arrow} ${signal.instrument}</span></td>
         </tr>`;
       }).join('')}</tbody>`;
   }
