@@ -144,9 +144,9 @@
             <span class="oc-label">Overall trend bias</span>
             <div class="oc-bias-row"><b id="oc-bias">Sideways</b><span class="oc-confidence" id="oc-confidence">Confidence 0%</span></div>
           </article>
-          <article class="oc-card"><span class="oc-label">Support</span><b class="oc-level" id="oc-support">-</b><small id="oc-support-detail">Highest put OI below spot</small></article>
-          <article class="oc-card"><span class="oc-label">Resistance</span><b class="oc-level" id="oc-resistance">-</b><small id="oc-resistance-detail">Highest call OI above spot</small></article>
-          <article class="oc-card"><span class="oc-label">Max pain</span><b class="oc-level" id="oc-maxpain">-</b><small>Likely expiry pin level</small></article>
+          <article class="oc-card oc-support-card"><span class="oc-label">Support</span><b class="oc-level" id="oc-support">-</b><small id="oc-support-detail">Highest put OI below spot</small></article>
+          <article class="oc-card oc-resistance-card"><span class="oc-label">Resistance</span><b class="oc-level" id="oc-resistance">-</b><small id="oc-resistance-detail">Highest call OI above spot</small></article>
+          <article class="oc-card oc-maxpain-card"><span class="oc-label">Max pain</span><b class="oc-level" id="oc-maxpain">-</b><small>Likely expiry pin level</small></article>
         </div>
 
         <article class="oc-suggestion" id="oc-suggestion">
@@ -169,10 +169,13 @@
           <label class="oc-check"><input type="checkbox" id="oc-check-time" /><span><b>Time risk</b><small>Post-lunch expiry gamma spikes / reversals</small></span></label>
         </div>
 
+        <div class="oc-signal-legend" id="oc-signal-legend"></div>
+
         <div class="oc-grid">
           <article class="oc-card oc-wide">
             <div class="oc-card-head"><span class="oc-label">Momentum &amp; positioning</span><span class="oc-pills"><b id="oc-pcr">PCR -</b><b id="oc-iv">ATM IV -</b></span></div>
             <div id="oc-insights" class="oc-insights"></div>
+            <div id="oc-pcr-gauge" class="oc-pcr-gauge"></div>
           </article>
           <article class="oc-card">
             <span class="oc-label">Premium &amp; volatility</span>

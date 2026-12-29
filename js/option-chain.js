@@ -16,6 +16,26 @@ const first = (obj, keys, fallback = 0) => {
   return fallback;
 };
 
+export function classifyBuildup(callOIChange = 0, putOIChange = 0) {
+  const callUp = callOIChange > 0;
+  const callDown = callOIChange < 0;
+  const putUp = putOIChange > 0;
+  const putDown = putOIChange < 0;
+  if (callUp && putUp) return { key: 'long-buildup', label: 'Long Buildup', side: 'bullish' };
+  if (callDown && putUp) return { key: 'short-buildup', label: 'Short Buildup', side: 'bearish' };
+  if (callUp && putDown) return { key: 'short-covering', label: 'Short Covering', side: 'bullish' };
+  if (callDown && putDown) return { key: 'long-unwinding', label: 'Long Unwinding', side: 'bearish' };
+  if (!callOIChange && !putOIChange) return { key: 'neutral', label: 'OI Stable', side: 'neutral' };
+  return { key: 'mixed', label: 'Partial Shift', side: 'neutral' };
+}
+
+export function pcrZone(pcr) {
+  if (pcr < 0.7) return { tone: 'low', label: 'Low · overbought / upside reversal' };
+  if (pcr <= 1) return { tone: 'balanced', label: 'Balanced' };
+  if (pcr <= 1.3) return { tone: 'mild', label: 'Mild bearish · hedging / cautious' };
+  return { tone: 'high', label: 'High · oversold / downside' };
+}
+
 export function normalizeUpstoxChain(payload, spot) {
   const findRows = (value) => {
     if (Array.isArray(value)) {
@@ -173,6 +193,10 @@ export function analyzeOptionChain(rows, spot, extra = {}) {
   const puts = sorted.filter((r) => r.strike < spot);
   const supportRow = puts.reduce((best, r) => (!best || r.putOI > best.putOI ? r : best), null);
   const resistanceRow = calls.reduce((best, r) => (!best || r.callOI > best.callOI ? r : best), null);
+  const supportLevels = puts.slice().sort((a, b) => b.putOI - a.putOI).slice(0, 2).map((r) => r.strike);
+  const resistanceLevels = calls.slice().sort((a, b) => b.callOI - a.callOI).slice(0, 2).map((r) => r.strike);
+  const support2 = supportLevels[1] ?? null;
+  const resistance2 = resistanceLevels[1] ?? null;
   const atmRow = sorted.reduce((best, r) => (!best || Math.abs(r.strike - spot) < Math.abs(best.strike - spot) ? r : best), sorted[0]);
 
   let maxPain = atmRow.strike;
@@ -189,6 +213,11 @@ export function analyzeOptionChain(rows, spot, extra = {}) {
   const pcr = callOI ? putOI / callOI : 0;
   const atmIndex = sorted.indexOf(atmRow);
   const adjacent = sorted.slice(Math.max(0, atmIndex - 2), atmIndex + 3);
+  const signals = sorted.reduce((acc, r) => {
+    const key = classifyBuildup(r.callOIChange, r.putOIChange).key;
+    acc[key] = (acc[key] || 0) + 1;
+    return acc;
+  }, {});
   const score = { bullish: 0, bearish: 0 };
 
   adjacent.forEach((r) => {
@@ -236,15 +265,23 @@ export function analyzeOptionChain(rows, spot, extra = {}) {
   adjacent.forEach((r) => {
     const ce = r.callOIChange > 0 && r.callLTP >= atmRow.callLTP ? 'Call long build-up / aggressive writing' : r.callOIChange > 0 ? 'Call short build-up / aggressive writing' : r.callOIChange < 0 ? 'Call short covering or unwinding' : 'Call OI stable';
     const pe = r.putOIChange > 0 && r.putLTP >= atmRow.putLTP ? 'Put long build-up / aggressive writing' : r.putOIChange > 0 ? 'Put short build-up / aggressive writing' : r.putOIChange < 0 ? 'Put unwinding' : 'Put OI stable';
-    if (Math.abs(r.callOIChange) + Math.abs(r.putOIChange) > 0) insights.push({ strike: r.strike, text: `${ce}; ${pe}` });
+    const side = r.callOIChange > 0 && r.putOIChange > 0 ? 'bullish'
+      : r.callOIChange < 0 && r.putOIChange > 0 ? 'bearish'
+      : r.callOIChange > 0 && r.putOIChange < 0 ? 'bullish'
+      : r.callOIChange < 0 && r.putOIChange < 0 ? 'bearish'
+      : 'neutral';
+    if (Math.abs(r.callOIChange) + Math.abs(r.putOIChange) > 0) insights.push({ strike: r.strike, text: `${ce}; ${pe}`, side });
   });
-  if (!insights.length) insights.push({ strike: atmRow.strike, text: 'No strong intraday OI shift in ATM ±2 strikes' });
+  if (!insights.length) insights.push({ strike: atmRow.strike, text: 'No strong intraday OI shift in ATM ±2 strikes', side: 'neutral' });
 
   return {
     support: supportRow?.strike ?? null,
     resistance: resistanceRow?.strike ?? null,
+    support2,
+    resistance2,
     maxPain,
     pcr,
+    signals,
     atmIV,
     ivRank,
     bias,
@@ -349,24 +386,52 @@ export function initOptionChainAnalyzer({ client, getSpot }) {
     $('#oc-support').textContent = analysis.support ? fmtNum(analysis.support, 0) : '-';
     $('#oc-resistance').textContent = analysis.resistance ? fmtNum(analysis.resistance, 0) : '-';
     $('#oc-maxpain').textContent = fmtNum(analysis.maxPain, 0);
-    $('#oc-pcr').textContent = `PCR ${analysis.pcr.toFixed(2)}${analysis.pcr > 1.25 ? ' · High' : analysis.pcr < 0.75 ? ' · Low' : ''}`;
+    const zone = pcrZone(analysis.pcr);
+    const pcrPill = $('#oc-pcr');
+    pcrPill.textContent = `PCR ${analysis.pcr.toFixed(2)} · ${zone.tone === 'balanced' ? 'Balanced' : zone.tone === 'low' ? 'Low' : zone.tone === 'mild' ? 'Mild bearish' : 'High'}`;
+    pcrPill.className = `oc-pill-tone-${zone.tone}`;
+    const ivElevated = analysis.atmIV >= 18 || analysis.ivRank >= 70;
     $('#oc-iv').textContent = `ATM IV ${analysis.atmIV.toFixed(1)}%`;
+    $('#oc-iv').className = `oc-pill-tone-${ivElevated ? 'high' : 'balanced'}`;
+
+    const pcrPos = Math.max(0, Math.min(100, ((analysis.pcr - 0.3) / 1.7) * 100));
+    $('#oc-pcr-gauge').innerHTML = `
+      <div class="oc-pcr-track"><span class="oc-pcr-marker oc-pcr-marker-${zone.tone}" style="left:${pcrPos}%"></span></div>
+      <div class="oc-pcr-scale"><span>0.7</span><span>1.0</span><span>1.3</span><b>PCR ${analysis.pcr.toFixed(2)}</b></div>
+      <p class="oc-pcr-read oc-pcr-read-${zone.tone}">${zone.label}</p>
+    `;
 
     $('#oc-idea').textContent = analysis.type ? `${analysis.type} · ${analysis.strike} strike` : 'No clear directional trade';
     $('#oc-entry').textContent = analysis.entry;
     $('#oc-stop').textContent = analysis.stop;
     $('#oc-target').textContent = analysis.target;
-    $('#oc-support-detail').textContent = `Highest put OI below spot · ${source}`;
-    $('#oc-resistance-detail').textContent = `Highest call OI above spot · ${source}`;
-    $('#oc-structure-text').textContent = `Support ${analysis.support ? fmtNum(analysis.support, 0) : '-'} / Resistance ${analysis.resistance ? fmtNum(analysis.resistance, 0) : '-'}`;
+    const fmtLevel = (value) => value ? fmtNum(value, 0) : '-';
+    $('#oc-support-detail').textContent = `S1/S2 put OI below spot · ${source}`;
+    $('#oc-resistance-detail').textContent = `R1/R2 call OI above spot · ${source}`;
+    $('#oc-structure-text').textContent = `S1 ${fmtLevel(analysis.support)} · S2 ${fmtLevel(analysis.support2)} · R1 ${fmtLevel(analysis.resistance)} · R2 ${fmtLevel(analysis.resistance2)}`;
     $('#oc-shift-text').textContent = 'ATM ±2 strike intraday OI changes included';
 
     $('#oc-insights').innerHTML = analysis.insights.map((item) =>
-      `<div><span>${fmtNum(item.strike, 0)}</span><b>${esc(item.text)}</b></div>`).join('');
+      `<div class="oc-insight oc-insight-${item.side || 'neutral'}"><span>${fmtNum(item.strike, 0)}</span><b>${esc(item.text)}</b></div>`).join('');
 
-    const ivElevated = analysis.atmIV >= 18 || analysis.ivRank >= 70;
+    const legendItems = [
+      ['long-buildup', 'Long Buildup', 'Price ↑ + OI ↑', 'Fresh long positions · bullish'],
+      ['short-buildup', 'Short Buildup', 'Price ↓ + OI ↑', 'Fresh short positions · bearish'],
+      ['short-covering', 'Short Covering', 'Price ↑ + OI ↓', 'Shorts closing · bullish'],
+      ['long-unwinding', 'Long Unwinding', 'Price ↓ + OI ↓', 'Longs closing · bearish'],
+    ];
+    $('#oc-signal-legend').innerHTML = legendItems.map(([key, label, matrix, meaning]) => {
+      const count = analysis.signals?.[key] || 0;
+      return `<div class="oc-signal-tile oc-signal-tile-${key}">
+        <div class="oc-signal-tile-top"><b>${label}</b><em>${count} row${count === 1 ? '' : 's'}</em></div>
+        <div class="oc-signal-matrix">${matrix}</div>
+        <small>${meaning}</small>
+      </div>`;
+    }).join('') + `<div class="oc-legend-note"><b>PCR read:</b> &lt;0.7 calls-heavy / overbought · ~1 balanced · 1.0–1.3 mild bearish hedging · &gt;1.3 puts-heavy / oversold. Row badges read the call/put OI shift; pair with price direction for the full matrix. Strike tags: S1/S2 are the two strongest put-OI supports below spot, R1/R2 the two strongest call-OI resistances above spot.</div>`;
+
     $('#oc-volatility').innerHTML = `
       <p><b>${analysis.atmIV.toFixed(1)}%</b> ATM IV</p>
+      <div class="oc-iv-bar"><span style="width:${Math.max(2, Math.min(100, analysis.ivRank))}%"></span></div>
       <p><b>${analysis.ivRank}</b> IV percentile / rank proxy</p>
       ${ivElevated
         ? '<p class="oc-warning">Elevated IV: pre-event premiums may be expensive. Plan for IV crush even if the index direction is correct.</p>'
@@ -376,17 +441,45 @@ export function initOptionChainAnalyzer({ client, getSpot }) {
     const sorted = [...rows].sort((a, b) => a.strike - b.strike);
     const atm = sorted.reduce((best, r) => Math.abs(r.strike - spot) < Math.abs(best.strike - spot) ? r : best, sorted[0]);
     const index = sorted.indexOf(atm);
-    const focus = sorted.slice(Math.max(0, index - 5), index + 6);
+    const focusStrikes = new Set(sorted.slice(Math.max(0, index - 5), index + 6).map((r) => r.strike));
+    for (const level of [analysis.support, analysis.support2, analysis.resistance, analysis.resistance2]) {
+      if (level) focusStrikes.add(level);
+    }
+    const focus = sorted.filter((r) => focusStrikes.has(r.strike));
+
+    const levelLabels = new Map();
+    if (analysis.support) levelLabels.set(analysis.support, 'S1');
+    if (analysis.support2) levelLabels.set(analysis.support2, 'S2');
+    if (analysis.resistance) levelLabels.set(analysis.resistance, 'R1');
+    if (analysis.resistance2) levelLabels.set(analysis.resistance2, 'R2');
+
+    const maxCallOI = Math.max(...focus.map(r => r.callOI), 1);
+    const maxPutOI = Math.max(...focus.map(r => r.putOI), 1);
+
     $('#oc-table').innerHTML = `
-      <thead><tr><th>Call OI Change</th><th>Call OI</th><th>CE LTP</th><th>CE IV</th><th>Strike</th><th>PE IV</th><th>PE LTP</th><th>Put OI</th><th>Put OI Change</th></tr></thead>
-      <tbody>${focus.map((r) => `
+      <thead><tr>
+        <th>Call OI</th><th>Call OI Δ</th><th>CE LTP</th><th>CE IV</th><th>Strike</th>
+        <th>PE IV</th><th>PE LTP</th><th>Put OI</th><th>Put OI Δ</th><th>Signal</th>
+      </tr></thead>
+      <tbody>${focus.map((r) => {
+        const isResistance = r.callOI === analysis.resistance || r.callOI >= maxCallOI * 0.85;
+        const isSupport = r.putOI === analysis.support || r.putOI >= maxPutOI * 0.85;
+        const signal = classifyBuildup(r.callOIChange, r.putOIChange);
+        const callPct = Math.max(0, Math.min(100, (r.callOI / maxCallOI) * 100));
+        const putPct = Math.max(0, Math.min(100, (r.putOI / maxPutOI) * 100));
+        const change = (n) => `${n > 0 ? '▲' : n < 0 ? '▼' : '–'} ${n >= 0 ? '+' : ''}${fmtNum(n, 0)}`;
+        return `
         <tr class="${r.strike === atm.strike ? 'oc-atm-row' : ''}">
-          <td class="num ${r.callOIChange >= 0 ? 'pos' : 'neg'}">${r.callOIChange >= 0 ? '+' : ''}${fmtNum(r.callOIChange, 0)}</td>
-          <td class="num">${fmtNum(r.callOI, 0)}</td><td class="num">${fmtNum(r.callLTP, 2)}</td><td class="num">${r.callIV ? r.callIV.toFixed(1) + '%' : '-'}</td>
-          <td class="num oc-strike">${fmtNum(r.strike, 0)}${r.strike === atm.strike ? ' <b>ATM</b>' : ''}</td>
-          <td class="num">${r.putIV ? r.putIV.toFixed(1) + '%' : '-'}</td><td class="num">${fmtNum(r.putLTP, 2)}</td><td class="num">${fmtNum(r.putOI, 0)}</td>
-          <td class="num ${r.putOIChange >= 0 ? 'pos' : 'neg'}">${r.putOIChange >= 0 ? '+' : ''}${fmtNum(r.putOIChange, 0)}</td>
-        </tr>`).join('')}</tbody>`;
+          <td class="num oc-oi-cell ${isResistance ? 'oc-resistance-cell' : ''}"><span class="oc-oi-bar oc-oi-bar-call" style="--w:${callPct}%"></span><span class="oc-oi-val">${fmtNum(r.callOI, 0)}</span></td>
+          <td class="num ${r.callOIChange >= 0 ? 'pos' : 'neg'}">${change(r.callOIChange)}</td>
+          <td class="num">${fmtNum(r.callLTP, 2)}</td><td class="num">${r.callIV ? r.callIV.toFixed(1) + '%' : '-'}</td>
+          <td class="num oc-strike">${fmtNum(r.strike, 0)}${r.strike === atm.strike ? ' <b>ATM</b>' : ''}${levelLabels.has(r.strike) ? ` <i class="oc-strike-tag oc-strike-tag-${levelLabels.get(r.strike).toLowerCase()}">${levelLabels.get(r.strike)}</i>` : ''}</td>
+          <td class="num">${r.putIV ? r.putIV.toFixed(1) + '%' : '-'}</td><td class="num">${fmtNum(r.putLTP, 2)}</td>
+          <td class="num oc-oi-cell ${isSupport ? 'oc-support-cell' : ''}"><span class="oc-oi-bar oc-oi-bar-put" style="--w:${putPct}%"></span><span class="oc-oi-val">${fmtNum(r.putOI, 0)}</span></td>
+          <td class="num ${r.putOIChange >= 0 ? 'pos' : 'neg'}">${change(r.putOIChange)}</td>
+          <td class="oc-signal-cell"><span class="oc-signal oc-signal-${signal.key}">${signal.label}</span></td>
+        </tr>`;
+      }).join('')}</tbody>`;
   }
 
   spotInput.addEventListener('input', render);

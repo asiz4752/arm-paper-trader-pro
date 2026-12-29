@@ -6,7 +6,7 @@ import { CloudDB, parseFirebaseSnippet, isFirebaseConfigured } from '../js/fireb
 import { UpstoxClient, LiveFeed } from '../js/upstox-api.js';
 import { DEFAULT_SETTINGS, TICKER_ITEMS } from '../js/constants.js';
 import { shortExpiry, fmtINR, fmtSignedINR, round2, calendarDaysBetween } from '../js/utils.js';
-import { analyzeOptionChain, generateSyntheticChain, getUpstoxSpot, normalizeUpstoxChain, parseOptionChainText } from '../js/option-chain.js';
+import { analyzeOptionChain, classifyBuildup, generateSyntheticChain, getUpstoxSpot, normalizeUpstoxChain, parseOptionChainText, pcrZone } from '../js/option-chain.js';
 
 let passed = 0;
 const test = async (name, fn) => {
@@ -452,6 +452,35 @@ await test('option-chain parses JSON and identifies max pain', () => {
   const analysis = analyzeOptionChain(rows, 26000);
   assert.equal(rows.length, 3);
   assert.equal(analysis.maxPain, 26000);
+});
+
+await test('option-chain buildup classification and PCR zones', () => {
+  assert.equal(classifyBuildup(5000, 7000).key, 'long-buildup');
+  assert.equal(classifyBuildup(-5000, 7000).key, 'short-buildup');
+  assert.equal(classifyBuildup(5000, -7000).key, 'short-covering');
+  assert.equal(classifyBuildup(-5000, -7000).key, 'long-unwinding');
+  assert.equal(classifyBuildup(0, 0).key, 'neutral');
+  assert.equal(pcrZone(0.6).tone, 'low');
+  assert.equal(pcrZone(1.0).tone, 'balanced');
+  assert.equal(pcrZone(1.2).tone, 'mild');
+  assert.equal(pcrZone(1.4).tone, 'high');
+});
+
+await test('option-chain R1/R2/S1/S2 strike levels', () => {
+  const rows = parseOptionChainText(JSON.stringify([
+    { strike: 25700, callOI: 1000, putOI: 100000 },
+    { strike: 25800, callOI: 1000, putOI: 500000 },
+    { strike: 25900, callOI: 1000, putOI: 900000 },
+    { strike: 26000, callOI: 1000, putOI: 1000 },
+    { strike: 26100, callOI: 900000, putOI: 1000 },
+    { strike: 26200, callOI: 500000, putOI: 1000 },
+    { strike: 26300, callOI: 100000, putOI: 1000 },
+  ]), 26000);
+  const analysis = analyzeOptionChain(rows, 26000);
+  assert.equal(analysis.support, 25900);
+  assert.equal(analysis.support2, 25800);
+  assert.equal(analysis.resistance, 26100);
+  assert.equal(analysis.resistance2, 26200);
 });
 
 await test('option-chain synthetic data supports all indices and index-specific strikes', () => {
