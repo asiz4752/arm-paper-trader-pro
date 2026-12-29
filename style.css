@@ -539,6 +539,16 @@ body { background: radial-gradient(1200px 600px at 10% -10%, rgba(76, 141, 255, 
 
 /* tabs */
 .tabs { border-bottom: 2px solid var(--glass-border); }
+
+/* ---------- main tabs pinned at top ---------- */
+#main-tabs {
+  position: sticky;
+  top: 56px;
+  z-index: 35;
+  background: var(--bg);
+  border-bottom: 2px solid var(--glass-border);
+  box-shadow: 0 4px 16px rgba(0, 0, 0, .35);
+}
 .tab { color: var(--muted); border-bottom-color: transparent; text-shadow: 0 0 8px rgba(139,148,167,.25); transition: color .2s, border-color .2s, text-shadow .2s, transform .15s; }
 .tab:hover { color: var(--neon-blue); border-color: var(--neon-blue); text-shadow: 0 0 14px rgba(107,230,255,.45); }
 .tab.active { color: var(--neon-green); border-bottom-color: var(--neon-green); box-shadow: 0 2px 0 0 var(--neon-green); text-shadow: 0 0 12px rgba(0,192,135,.45); }
