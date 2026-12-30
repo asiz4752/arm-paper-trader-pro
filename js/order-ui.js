@@ -138,17 +138,31 @@ export function initOrderUI({ client, getAvailable, onPlaced }) {
     const entryPrice = num('#i-price');
     const validEntry = Number.isFinite(entryPrice) && entryPrice > 0;
     const levels = validEntry ? intradayReferenceLevels({ side: o.i.side, entryPrice }) : null;
-    if (autoIntradayTarget) $('#i-target').value = levels ? levels.target.toFixed(2) : '';
-    if (autoIntradayStop) $('#i-sl').value = levels ? levels.sl.toFixed(2) : '';
-    $('#i-target-offset').textContent = o.i.side === 'SELL' ? '(entry −32 pts)' : '(entry +32 pts)';
-    $('#i-sl-offset').textContent = o.i.side === 'SELL' ? '(entry +22 pts)' : '(entry −22 pts)';
+    const sell = o.i.side === 'SELL';
+    if (autoIntradayTarget) {
+      const pts = Number.isFinite(num('#i-target-pts')) && num('#i-target-pts') > 0 ? num('#i-target-pts') : store.settings.prefs.intradayTargetPts;
+      $('#i-target').value = validEntry ? round2(sell ? Math.max(0.05, entryPrice - pts) : entryPrice + pts).toFixed(2) : '';
+    }
+    if (autoIntradayStop) {
+      const pts = Number.isFinite(num('#i-sl-pts')) && num('#i-sl-pts') > 0 ? num('#i-sl-pts') : store.settings.prefs.intradaySlPts;
+      $('#i-sl').value = validEntry ? round2(sell ? entryPrice + pts : Math.max(0.05, entryPrice - pts)).toFixed(2) : '';
+    }
+    $('#i-target-offset').textContent = sell ? `(entry −${store.settings.prefs.intradayTargetPts} pts)` : `(entry +${store.settings.prefs.intradayTargetPts} pts)`;
+    $('#i-sl-offset').textContent = sell ? `(entry +${store.settings.prefs.intradaySlPts} pts)` : `(entry −${store.settings.prefs.intradaySlPts} pts)`;
   }
 
   function refreshDeliveryLevels() {
     const entryPrice = num('#d-price');
     if (!Number.isFinite(entryPrice) || entryPrice <= 0) return;
-    if (autoDeliveryTarget) $('#d-target').value = round2(o.d.side === 'SELL' ? entryPrice - 100 : entryPrice + 100).toFixed(2);
-    if (autoDeliveryStop) $('#d-sl').value = round2(o.d.side === 'SELL' ? entryPrice + 50 : Math.max(0.05, entryPrice - 50)).toFixed(2);
+    const sell = o.d.side === 'SELL';
+    if (autoDeliveryTarget) {
+      const pts = Number.isFinite(num('#d-target-pts')) && num('#d-target-pts') > 0 ? num('#d-target-pts') : store.settings.prefs.deliveryTargetPts;
+      $('#d-target').value = round2(sell ? Math.max(0.05, entryPrice - pts) : entryPrice + pts).toFixed(2);
+    }
+    if (autoDeliveryStop) {
+      const pts = Number.isFinite(num('#d-sl-pts')) && num('#d-sl-pts') > 0 ? num('#d-sl-pts') : store.settings.prefs.deliverySlPts;
+      $('#d-sl').value = round2(sell ? entryPrice + pts : Math.max(0.05, entryPrice - pts)).toFixed(2);
+    }
   }
 
   function updateDeliveryLabels() {
@@ -247,6 +261,8 @@ export function initOrderUI({ client, getAvailable, onPlaced }) {
   });
   $('#d-target').addEventListener('input', () => { autoDeliveryTarget = false; });
   $('#d-sl').addEventListener('input', () => { autoDeliveryStop = false; });
+  $('#d-target-pts').addEventListener('input', () => { autoDeliveryTarget = true; refreshDeliveryLevels(); renderPreview(); });
+  $('#d-sl-pts').addEventListener('input', () => { autoDeliveryStop = true; refreshDeliveryLevels(); renderPreview(); });
 
   /* ---------- INTRADAY ---------- */
   const lotSizeFor = (index) => store.settings.lotSizes[index] || INDEX_META[index].lot;
@@ -378,6 +394,8 @@ export function initOrderUI({ client, getAvailable, onPlaced }) {
   $('#i-qty').addEventListener('input', renderPreview);
   $('#i-target').addEventListener('input', () => { autoIntradayTarget = false; });
   $('#i-sl').addEventListener('input', () => { autoIntradayStop = false; });
+  $('#i-target-pts').addEventListener('input', () => { autoIntradayTarget = true; refreshIntradayLevels(); renderPreview(); });
+  $('#i-sl-pts').addEventListener('input', () => { autoIntradayStop = true; refreshIntradayLevels(); renderPreview(); });
 
   /* ---------- open / close ---------- */
   function open(seg = 'intraday') {
@@ -407,6 +425,10 @@ export function initOrderUI({ client, getAvailable, onPlaced }) {
     $('#i-datetime').value = toLocalInput();
     $('#i-lots').value = 1;
     $('#i-lotsize').value = lotSizeFor(o.i.index);
+    $('#i-target-pts').value = store.settings.prefs.intradayTargetPts;
+    $('#i-sl-pts').value = store.settings.prefs.intradaySlPts;
+    $('#d-target-pts').value = store.settings.prefs.deliveryTargetPts;
+    $('#d-sl-pts').value = store.settings.prefs.deliverySlPts;
     $('#i-strike').step = INDEX_META[o.i.index].step;
     $('#i-strike').value = '';
     $('#d-suggest').innerHTML = '';

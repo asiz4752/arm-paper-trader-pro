@@ -178,6 +178,9 @@ table.grid { width: 100%; border-collapse: collapse; min-width: 900px; }
 .inline-input { width: 90px; background: var(--bg); border: 1px solid var(--blue); border-radius: 6px; padding: 3px 6px; text-align: right; font-family: var(--mono); }
 .charges { cursor: help; border-bottom: 1px dotted var(--muted); }
 
+.inline-note { color: var(--muted); font-size: 11px; margin-left: 6px; vertical-align: middle; }
+.inline-note input { width: 56px; padding: 3px 5px; font-size: 11px; }
+
 .act-group { display: inline-flex; gap: 6px; }
 .act-btn { background: var(--card-2); border: 1px solid var(--line); border-radius: 8px; padding: 5px 9px; font-size: 12px; font-weight: 600; }
 .act-btn:hover { border-color: var(--muted); }

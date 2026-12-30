@@ -256,8 +256,8 @@
           <label class="field"><span>Instrument key <em>(auto, editable)</em></span><input id="d-key" placeholder="auto" /></label>
         </div>
         <div class="row">
-          <label class="field"><span>Target price <em>(optional)</em></span><input id="d-target" type="number" step="0.05" min="0" /></label>
-          <label class="field"><span>Stop-loss <em>(optional)</em></span><input id="d-sl" type="number" step="0.05" min="0" /></label>
+          <label class="field"><span>Target price <em>(optional)</em></span><input id="d-target" type="number" step="0.05" min="0" /><span class="inline-note">pts <input id="d-target-pts" type="number" step="1" min="0" style="width:60px" /></span></label>
+          <label class="field"><span>Stop-loss <em>(optional)</em></span><input id="d-sl" type="number" step="0.05" min="0" /><span class="inline-note">pts <input id="d-sl-pts" type="number" step="1" min="0" style="width:60px" /></span></label>
         </div>
       </div>
 
@@ -321,8 +321,8 @@
           <label class="field"><span>Instrument key <em>(auto, editable)</em></span><input id="i-key" placeholder="auto" /></label>
         </div>
         <div class="row">
-          <label class="field"><span>Target price <em id="i-target-offset">(entry +32 pts)</em></span><input id="i-target" type="number" step="0.05" min="0" /></label>
-          <label class="field"><span>Stop-loss <em id="i-sl-offset">(entry −22 pts)</em></span><input id="i-sl" type="number" step="0.05" min="0" /></label>
+          <label class="field"><span>Target price <em id="i-target-offset">(entry +32 pts)</em></span><input id="i-target" type="number" step="0.05" min="0" /><span class="inline-note">pts <input id="i-target-pts" type="number" step="1" min="0" style="width:60px" /></span></label>
+          <label class="field"><span>Stop-loss <em id="i-sl-offset">(entry −22 pts)</em></span><input id="i-sl" type="number" step="0.05" min="0" /><span class="inline-note">pts <input id="i-sl-pts" type="number" step="1" min="0" style="width:60px" /></span></label>
         </div>
       </div>
 
@@ -348,8 +348,8 @@
         <label class="field"><span>Quantity</span><input id="e-qty" type="number" step="1" min="1" required /></label>
       </div>
       <div class="row">
-        <label class="field"><span>Target</span><input id="e-target" type="number" step="0.05" min="0" /></label>
-        <label class="field"><span>Stop-loss</span><input id="e-sl" type="number" step="0.05" min="0" /></label>
+        <label class="field"><span>Target</span><input id="e-target" type="number" step="0.05" min="0" /><span class="inline-note">pts <input id="e-target-pts" type="number" step="1" min="0" style="width:60px" /></span></label>
+        <label class="field"><span>Stop-loss</span><input id="e-sl" type="number" step="0.05" min="0" /><span class="inline-note">pts <input id="e-sl-pts" type="number" step="1" min="0" style="width:60px" /></span></label>
       </div>
       <div class="field" id="e-side-wrap">
         <span>Position</span>
@@ -434,8 +434,8 @@
         <label class="field"><span>Shared Workspace ID <em>(choose one and enter it on every device)</em></span><input data-setting="prefs.workspaceId" spellcheck="false" autocomplete="off" /></label>
         <p class="hint">Workspace IDs are no longer generated per device. Choose one long, random ID and use it with this Firebase project on every device.</p>
         <p class="hint">Trades, settings, latest market prices and index quotes sync automatically to this workspace.</p>
-        <p class="hint">For security, Upstox credentials must be entered separately on each device and are never uploaded to Firebase.</p>
-        <div class="btn-row"><button type="button" class="btn small" id="btn-test-firebase">Verify Firebase connection</button><span class="test-result" id="test-firebase"></span></div>
+        <p class="hint">For security, Upstox credentials and Firebase config are stored locally. Upload them to Firebase only when you click <b>Upload to Firebase</b> below.</p>
+        <div class="btn-row"><button type="button" class="btn small" id="btn-test-firebase">Verify Firebase connection</button><span class="test-result" id="test-firebase"></span><button type="button" class="btn primary small" id="btn-upload-settings">Upload to Firebase</button></div>
       </fieldset>
 
       <fieldset>
@@ -461,6 +461,12 @@
         <div class="row">
           <label class="field"><span>Price refresh (ms)</span><input type="number" min="1000" step="500" data-setting="prefs.pollMs" /></label>
           <label class="field"><span>CORS proxy URL <em>(optional)</em></span><input data-setting="prefs.proxyUrl" placeholder="https://your-app.vercel.app/api/upstox" spellcheck="false" /></label>
+        </div>
+        <div class="row three">
+          <label class="field"><span>Intraday target (pts)</span><input type="number" min="0" step="1" data-setting="prefs.intradayTargetPts" /></label>
+          <label class="field"><span>Intraday stop-loss (pts)</span><input type="number" min="0" step="1" data-setting="prefs.intradaySlPts" /></label>
+          <label class="field"><span>Delivery target (pts)</span><input type="number" min="0" step="1" data-setting="prefs.deliveryTargetPts" /></label>
+          <label class="field"><span>Delivery stop-loss (pts)</span><input type="number" min="0" step="1" data-setting="prefs.deliverySlPts" /></label>
         </div>
         <div class="btn-row"><button type="button" class="btn small danger" id="btn-clear-local">Clear local trade cache</button></div>
       </fieldset>

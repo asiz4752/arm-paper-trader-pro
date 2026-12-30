@@ -715,10 +715,20 @@ function openEdit(t) {
       `<option value="${esc(section.id)}">${esc(section.name)}</option>`).join('');
     $('#e-section').value = t.sectionId || 'default';
   }
+  const entry = t.entryPrice || 0;
+  const side = (t.segment === 'delivery' ? $('#e-side').querySelector('button.active')?.dataset.side : t.side) || 'BUY';
+  m.dataset.side = side;
+  const sell = side === 'SELL';
+  const target = t.target ?? null;
+  const sl = t.sl ?? null;
+  const targetPts = target && entry > 0 ? Math.abs(target - entry) : store.settings.prefs.intradayTargetPts;
+  const slPts = sl && entry > 0 ? Math.abs(sl - entry) : store.settings.prefs.intradaySlPts;
   $('#e-entry').value = t.entryPrice;
   $('#e-qty').value = t.qty;
-  $('#e-target').value = t.target ?? '';
-  $('#e-sl').value = t.sl ?? '';
+  $('#e-target').value = target ?? '';
+  $('#e-sl').value = sl ?? '';
+  $('#e-target-pts').value = round2(targetPts);
+  $('#e-sl-pts').value = round2(slPts);
   $('#e-time').value = toLocalInput(new Date(t.entryTime));
   $('#e-notes').value = t.notes || '';
   $('#e-exit-wrap').classList.toggle('hidden', t.status !== 'CLOSED');
@@ -733,6 +743,23 @@ $('#e-side').addEventListener('click', (e) => {
     item.classList.toggle('active', item.dataset.side === button.dataset.side));
 });
 
+$('#e-target-pts').addEventListener('input', () => {
+  const entry = Number($('#e-entry').value);
+  const pts = Number($('#e-target-pts').value);
+  if (!(entry > 0) || !(pts > 0)) return;
+  const side = $('#e-side-wrap').classList.contains('hidden') ? ($('#edit-modal').dataset.side || 'BUY') : $('#e-side').querySelector('button.active')?.dataset.side || 'BUY';
+  const sell = side === 'SELL';
+  $('#e-target').value = round2(sell ? Math.max(0.05, entry - pts) : entry + pts).toFixed(2);
+});
+$('#e-sl-pts').addEventListener('input', () => {
+  const entry = Number($('#e-entry').value);
+  const pts = Number($('#e-sl-pts').value);
+  if (!(entry > 0) || !(pts > 0)) return;
+  const side = $('#e-side-wrap').classList.contains('hidden') ? ($('#edit-modal').dataset.side || 'BUY') : $('#e-side').querySelector('button.active')?.dataset.side || 'BUY';
+  const sell = side === 'SELL';
+  $('#e-sl').value = round2(sell ? entry + pts : Math.max(0.05, entry - pts)).toFixed(2);
+});
+
 $('#edit-form').addEventListener('submit', async (e) => {
   e.preventDefault();
   const t = store.trades.find((x) => x.id === $('#edit-modal').dataset.id);
@@ -740,13 +767,21 @@ $('#edit-form').addEventListener('submit', async (e) => {
   const n = (s) => (($(s).value ?? '') === '' ? null : Number(($(s).value)));
   const entry = n('#e-entry'), qty = n('#e-qty');
   if (!(entry > 0) || !(qty >= 1)) return toast('error', 'Invalid values', 'Entry price and quantity must be positive.');
+  let target = n('#e-target');
+  let sl = n('#e-sl');
+  const side = ($('#e-side-wrap').classList.contains('hidden') ? ($('#edit-modal').dataset.side || 'BUY') : $('#e-side').querySelector('button.active')?.dataset.side || t.side || 'BUY');
+  const sell = side === 'SELL';
+  const targetPts = n('#e-target-pts');
+  const slPts = n('#e-sl-pts');
+  if (target == null && targetPts && targetPts > 0 && entry > 0) target = round2(sell ? Math.max(0.05, entry - targetPts) : entry + targetPts);
+  if (sl == null && slPts && slPts > 0 && entry > 0) sl = round2(sell ? entry + slPts : Math.max(0.05, entry - slPts));
   const upd = {
-    ...t, entryPrice: round2(entry), qty: Math.round(qty), target: n('#e-target') || null, sl: n('#e-sl') || null,
+    ...t, entryPrice: round2(entry), qty: Math.round(qty), target, sl,
     notes: $('#e-notes').value.trim(),
   };
   if (t.segment === 'delivery') {
     upd.sectionId = $('#e-section').value || 'default';
-    upd.side = $('#e-side').querySelector('button.active')?.dataset.side || t.side || 'BUY';
+    upd.side = side;
   }
   if ($('#e-time').value) upd.entryTime = new Date($('#e-time').value).toISOString();
   if (t.status === 'CLOSED' && n('#e-exit') > 0) upd.exitPrice = round2(n('#e-exit'));

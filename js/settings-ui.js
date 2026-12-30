@@ -1,7 +1,7 @@
 // Settings modal: every field auto-saves on input (localStorage + Firestore sync).
 
 import { $, $$, getPath, debounce } from './utils.js';
-import { store, setSetting, on, emit, connectCloud, cloud, clearLocalData } from './store.js';
+import { store, setSetting, on, emit, connectCloud, cloud, clearLocalData, uploadAllToFirebase } from './store.js';
 import { parseFirebaseSnippet } from './firebase-config.js';
 import { openModal, toast } from './ui.js';
 
@@ -35,7 +35,6 @@ export function initSettingsUI({ client }) {
     else value = el.value.trim();
     setSetting(path, value);
 
-    if (path.startsWith('firebase.') || path === 'prefs.workspaceId') reconnect();
     if (path === 'upstox.accessToken') {
       client.fallback = false;
       emit('mode:changed');
@@ -59,7 +58,6 @@ export function initSettingsUI({ client }) {
       if (k in store.settings.firebase) setSetting(`firebase.${k}`, parsed[k]);
     });
     populate();
-    reconnect();
     toast('success', 'Firebase config detected', `${keys.length} fields filled in.`);
   });
 
@@ -117,6 +115,30 @@ export function initSettingsUI({ client }) {
       result(out, true, '✓ Firestore read/write OK');
     } catch (e) {
       result(out, false, '✗ ' + (e.code === 'permission-denied' ? 'Permission denied – check Firestore rules' : e.message));
+    }
+  });
+
+  $('#btn-upload-settings').addEventListener('click', async () => {
+    const btn = $('#btn-upload-settings');
+    const original = btn.textContent;
+    if (!cloud.ready) {
+      const r = await connectCloud();
+      if (!r.ok) return toast('error', 'Upload failed', r.error || 'Could not connect to Firebase.');
+    }
+    btn.textContent = 'Uploading…';
+    btn.disabled = true;
+    try {
+      const result = await uploadAllToFirebase();
+      if (result.ok) {
+        toast('success', 'Upload complete', 'Settings, Firebase config and Upstox credentials uploaded to Firebase.');
+      } else {
+        toast('error', 'Upload failed', result.error || 'Unknown error.');
+      }
+    } catch (e) {
+      toast('error', 'Upload failed', e.message);
+    } finally {
+      btn.textContent = original;
+      btn.disabled = false;
     }
   });
 

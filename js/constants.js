@@ -46,6 +46,10 @@ export const DEFAULT_SETTINGS = {
     autoSquareOff: false,
     squareOffTime: '15:20',
     shortMarginPct: 11,     // approx. margin for short options, % of strike x qty
+    intradayTargetPts: 32,  // default target distance (points) for intraday options
+    intradaySlPts: 22,      // default stop-loss distance (points) for intraday options
+    deliveryTargetPts: 100, // default target distance (points) for delivery equity
+    deliverySlPts: 50,      // default stop-loss distance (points) for delivery equity
     tradeSections: [
       { id: 'default', name: 'General', color: '#4c8dff' },
     ],

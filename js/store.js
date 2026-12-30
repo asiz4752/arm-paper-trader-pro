@@ -84,7 +84,6 @@ export function setSetting(path, value) {
   setPath(store.settings, path, value);
   store.settings.updatedAt = Date.now();
   writeLS(LS_SETTINGS, store.settings);
-  syncSettingsToCloud();
   emit('settings:saved', { path, value });
 }
 
@@ -220,9 +219,7 @@ export async function removeTrade(id) {
 }
 
 function settingsCloudPayload() {
-  const { firebase, ...rest } = store.settings;
-  const payload = structuredClone(rest);
-  delete payload.upstox;
+  const payload = structuredClone(store.settings);
   delete payload.prefs.syncSecrets;
   delete payload.prefs.workspaceId;
   return payload;
@@ -459,36 +456,9 @@ export async function connectCloud() {
   }
   firstSnapshot = true;
 
-  // Settings: newest copy wins (Firebase config stays local).
-  try {
-    const remote = await cloud.loadSettings();
-    if (remote && (remote.updatedAt || 0) > (store.settings.updatedAt || 0)) {
-      store.settings = mergeCloudSettings(remote);
-      writeLS(LS_SETTINGS, store.settings);
-      emit('settings:loaded');
-    }
-    if (hasLegacyCloudSettings(remote)) {
-      await cloud.saveSettings(settingsCloudPayload());
-    } else if (!remote) {
-      syncSettingsToCloud();
-    }
-  } catch (e) { console.warn('Could not load cloud settings', e); }
-
+  // Settings stay local; they are only pushed to Firebase when the user clicks Upload.
   cloud.subscribeSettings(
-    (remote, meta) => {
-      if (!remote) {
-        if (!meta.fromCache) syncSettingsToCloud();
-      } else {
-        if ((remote.updatedAt || 0) > (store.settings.updatedAt || 0)) {
-          store.settings = mergeCloudSettings(remote);
-          writeLS(LS_SETTINGS, store.settings);
-          emit('settings:loaded');
-        } else if (!meta.fromCache && (store.settings.updatedAt || 0) > (remote.updatedAt || 0)) {
-          syncSettingsToCloud();
-        }
-        if (!meta.fromCache && hasLegacyCloudSettings(remote)) syncSettingsToCloud();
-      }
-    },
+    () => {},
     (err) => {
       setCloudStatus('error', err.code === 'permission-denied' ? 'Permission denied – check Firestore rules' : err.message);
     },

@@ -284,8 +284,10 @@ await test('upload sends local app data and download replaces it with Firebase s
 
     assert.deepEqual(await uploadAllToFirebase(), { ok: true });
     assert.equal(uploaded.settings.capital.intraday, 760000);
-    assert.equal(uploaded.settings.firebase, undefined);
-    assert.equal(uploaded.settings.upstox, undefined);
+    assert.equal(uploaded.settings.firebase.apiKey, localSettings.firebase.apiKey);
+    assert.equal(uploaded.settings.firebase.projectId, localSettings.firebase.projectId);
+    assert.equal(uploaded.settings.firebase.appId, localSettings.firebase.appId);
+    assert.deepEqual(uploaded.settings.upstox, localSettings.upstox);
     assert.equal(uploaded.settings.prefs.syncSecrets, undefined);
     assert.equal(uploaded.settings.prefs.workspaceId, undefined);
     assert.deepEqual(uploaded.trades, localTrades);
@@ -421,9 +423,7 @@ await test('cloud settings migration keeps legacy Upstox credentials local', asy
 
     assert.deepEqual(await connectCloud(), { ok: true });
     assert.deepEqual(store.settings.upstox, localUpstox);
-    assert.equal(savedSettings.upstox, undefined);
-    assert.equal(savedSettings.prefs.syncSecrets, undefined);
-    assert.equal(savedSettings.prefs.workspaceId, undefined);
+    assert.equal(savedSettings, undefined);
     cloud.teardown();
   } finally {
     if (previousStorage === undefined) delete globalThis.localStorage;
